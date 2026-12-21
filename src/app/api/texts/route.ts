@@ -6,6 +6,7 @@ import {
   getProfileAndActiveLanguage,
   listTexts,
 } from '@/lib/data/repository';
+import { detectLanguage } from '@/lib/languageDetector';
 import { countWords } from '@/lib/tokenizer';
 import { CEFR_LEVELS, TEXT_SOURCES, type CefrLevel, type TextSource } from '@/types/domain';
 
@@ -69,6 +70,14 @@ export async function POST(request: Request) {
     const langCode = targetLang?.code ?? activeLanguage.code;
     const wordCount = countWords(payload.body, langCode);
 
+    const detected = await detectLanguage({
+      text: payload.body,
+      activeLanguageCode: langCode,
+    });
+    const detectedRow = languages.find(
+      (lang) => lang.code.toLowerCase() === detected.code
+    );
+
     const created = await createText(auth.user.id, {
       languageId,
       title: payload.title,
@@ -79,7 +88,14 @@ export async function POST(request: Request) {
       wordCount,
     });
 
-    return NextResponse.json({ text: created }, { status: 201 });
+    return NextResponse.json(
+      {
+        text: created,
+        detectedLanguage: detected,
+        detectedLanguageId: detectedRow?.id ?? null,
+      },
+      { status: 201 }
+    );
   } catch (error) {
     return handleApiError(error, 'No se pudo guardar la lectura.');
   }

@@ -6,6 +6,7 @@ import {
   getProfileAndActiveLanguage,
   listDueReviewCards,
 } from '@/lib/data/repository';
+import { sortDueCardsByPriority } from '@/lib/wordPriority';
 
 export const metadata: Metadata = {
   title: 'Repaso SRS',
@@ -20,5 +21,5 @@ export default async function ReviewPage() {
   const { activeLanguage } = await getProfileAndActiveLanguage(user.id);
   const cards = await listDueReviewCards(user.id, activeLanguage.languageId, 50);
 
-  return <ReviewClient initialCards={cards} />;
+  return <ReviewClient initialCards={sortDueCardsByPriority(cards)} />;
 }

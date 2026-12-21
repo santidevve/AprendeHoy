@@ -11,6 +11,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  Mic,
   Moon,
   Settings,
   Sun,
@@ -73,6 +74,7 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
   const isDashboard = pathname === '/dashboard';
   const isTexts = pathname === '/texts' || pathname.startsWith('/texts/');
   const isReview = pathname === '/review' || pathname.startsWith('/review/');
+  const isTeacher = pathname === '/teacher' || pathname.startsWith('/teacher/');
   const isTutorials =
     pathname === '/tutoriales' || pathname.startsWith('/tutoriales/');
   const isSettings =
@@ -118,7 +120,7 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
 
   return (
     <div className="flex flex-col justify-between h-full">
-      {/* Top Brand + Language Pill + 3 Primary Nav Links */}
+      {/* Top Brand + Language Pill + 4 Primary Nav Links */}
       <div>
         <div className="p-5 pb-4">
           <div className="flex items-center justify-between gap-2">
@@ -203,6 +205,16 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
             >
               {dueCount}
             </span>
+          </Link>
+
+          <Link
+            href="/teacher"
+            onClick={onNavigate}
+            aria-current={isTeacher ? 'page' : undefined}
+            className={navLinkClass(isTeacher)}
+          >
+            <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Teacher</span>
           </Link>
         </nav>
       </div>

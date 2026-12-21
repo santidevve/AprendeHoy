@@ -9,6 +9,7 @@ export interface ImportedArticle {
   excerpt: string;
   sourceUrl: string;
   siteName: string | null;
+  htmlLang?: string | null;
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -185,8 +186,26 @@ async function readResponseWithLimit(response: Response, maxBytes: number): Prom
   return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
 }
 
+function extractDeclaredHtmlLang(document: Document): string | null {
+  const htmlLang = document.documentElement?.getAttribute('lang')?.trim();
+  if (htmlLang) return htmlLang.slice(0, 35);
+
+  const ogLocale = document
+    .querySelector('meta[property="og:locale"]')
+    ?.getAttribute('content')
+    ?.trim();
+  if (ogLocale) return ogLocale.slice(0, 35);
+
+  const metaLang = document
+    .querySelector('meta[http-equiv="content-language"]')
+    ?.getAttribute('content')
+    ?.trim();
+  return metaLang ? metaLang.slice(0, 35) : null;
+}
+
 export function extractArticleFromHtml(html: string, sourceUrl: string): ImportedArticle {
   const { document } = parseHTML(html);
+  const htmlLang = extractDeclaredHtmlLang(document as unknown as Document);
 
   // Clean noisy elements before Readability parses
   for (const selector of ['script', 'style', 'noscript', 'iframe', 'svg']) {
@@ -235,6 +254,7 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Importe
     excerpt,
     sourceUrl,
     siteName: parsed?.siteName?.trim() || null,
+    htmlLang,
   };
 }
 
@@ -314,6 +334,7 @@ export async function importArticleFromUrl(rawUrl: string): Promise<ImportedArti
         excerpt: cleanBody.slice(0, 200),
         sourceUrl: currentUrl.toString(),
         siteName: currentUrl.hostname,
+        htmlLang: null,
       };
     }
 

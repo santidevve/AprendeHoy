@@ -5,12 +5,14 @@ export const DAILY_RATE_LIMITS: Record<RateLimitBucket, number> = {
   translation_lookups: 200,
   url_imports: 30,
   tts_syntheses: 25,
+  live_teacher_sessions: 10,
 };
 
 export const BUCKET_LABELS: Record<RateLimitBucket, string> = {
   translation_lookups: 'búsquedas de diccionario',
   url_imports: 'importaciones desde URL',
   tts_syntheses: 'generaciones de audio TTS',
+  live_teacher_sessions: 'sesiones de Teacher Virtual',
 };
 
 export class RateLimitError extends Error {

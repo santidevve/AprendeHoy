@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { TextsLibraryClient } from '@/components/texts/TextsLibraryClient';
-import { getCurrentUser, listTexts } from '@/lib/data/repository';
+import {
+  getCurrentUser,
+  getLanguages,
+  listTexts,
+} from '@/lib/data/repository';
 
 export const metadata: Metadata = {
   title: 'Lecturas',
@@ -14,7 +18,10 @@ export default async function TextsPage() {
   if (!user) redirect('/login');
 
   // Load all user texts so the client can toggle active-language vs all-languages seamlessly
-  const texts = await listTexts(user.id);
+  const [texts, languages] = await Promise.all([
+    listTexts(user.id),
+    getLanguages(),
+  ]);
 
-  return <TextsLibraryClient initialTexts={texts} />;
+  return <TextsLibraryClient initialTexts={texts} languages={languages} />;
 }

@@ -205,6 +205,38 @@
     outline-offset: 1px;
   }
 
+  .word-priority-high {
+    background-image: linear-gradient(
+      to top,
+      var(--accent-soft-surface) 0%,
+      var(--accent-soft-surface) 38%,
+      transparent 38%
+    );
+    font-weight: 600;
+  }
+
+  @keyframes voice-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.4);
+      opacity: 1;
+    }
+    50% {
+      box-shadow: 0 0 0 12px rgba(249, 115, 22, 0);
+      opacity: 0.85;
+    }
+  }
+
+  .voice-pulse {
+    animation: voice-pulse 1.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .voice-pulse {
+      animation: none;
+    }
+  }
+
   input[type="range"].orange-slider {
     accent-color: var(--accent-primary);
     background-color: transparent;

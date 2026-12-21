@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { handleApiError, requireApiUser } from '@/lib/apiHelpers';
 import { createText, getProfileAndActiveLanguage } from '@/lib/data/repository';
+import { detectLanguage } from '@/lib/languageDetector';
 import { MAX_UPLOAD_BYTES, parseSubtitleOrText } from '@/lib/subtitleParser';
 import { countWords } from '@/lib/tokenizer';
 import { CEFR_LEVELS, type CefrLevel } from '@/types/domain';
@@ -12,6 +13,7 @@ const jsonUploadSchema = z.object({
   title: z.string().trim().max(180).optional(),
   level: z.enum(CEFR_LEVELS).optional(),
   save: z.boolean().optional().default(true),
+  languageId: z.number().int().positive().optional(),
 });
 
 export async function POST(request: Request) {
@@ -25,6 +27,7 @@ export async function POST(request: Request) {
     let customTitle: string | undefined;
     let level: CefrLevel | undefined;
     let save = true;
+    let languageId: number | undefined;
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await request.formData();
@@ -53,6 +56,11 @@ export async function POST(request: Request) {
       }
       const saveField = formData.get('save');
       if (saveField === 'false') save = false;
+      const langField = formData.get('languageId');
+      if (typeof langField === 'string' && /^\d+$/.test(langField)) {
+        const parsedLang = Number(langField);
+        if (parsedLang > 0) languageId = parsedLang;
+      }
     } else {
       const parsedJson = jsonUploadSchema.parse(await request.json());
       if (Buffer.byteLength(parsedJson.content, 'utf8') > MAX_UPLOAD_BYTES) {
@@ -66,22 +74,38 @@ export async function POST(request: Request) {
       customTitle = parsedJson.title || undefined;
       level = parsedJson.level;
       save = parsedJson.save;
+      languageId = parsedJson.languageId;
     }
 
     const parsed = parseSubtitleOrText(filename, rawContent);
-    const { activeLanguage } = await getProfileAndActiveLanguage(auth.user.id);
+    const { activeLanguage, languages } = await getProfileAndActiveLanguage(auth.user.id);
+    const targetLang =
+      (languageId ? languages.find((l) => l.id === languageId) : undefined) ??
+      languages.find((l) => l.id === activeLanguage.languageId);
+    const targetCode = targetLang?.code ?? activeLanguage.code;
+
+    const detected = await detectLanguage({
+      text: parsed.body,
+      activeLanguageCode: targetCode,
+    });
+    const detectedRow = languages.find(
+      (lang) => lang.code.toLowerCase() === detected.code
+    );
+
     const finalTitle = (customTitle || parsed.title).slice(0, 180);
-    const wordCount = countWords(parsed.body, activeLanguage.code);
+    const wordCount = countWords(parsed.body, targetCode);
 
     if (!save) {
       return NextResponse.json({
         parsed: { ...parsed, title: finalTitle },
         wordCount,
+        detectedLanguage: detected,
+        detectedLanguageId: detectedRow?.id ?? null,
       });
     }
 
     const created = await createText(auth.user.id, {
-      languageId: activeLanguage.languageId,
+      languageId: targetLang?.id ?? activeLanguage.languageId,
       title: finalTitle,
       body: parsed.body,
       level: level ?? activeLanguage.level,
@@ -90,7 +114,16 @@ export async function POST(request: Request) {
       wordCount,
     });
 
-    return NextResponse.json({ text: created, format: parsed.format, wordCount }, { status: 201 });
+    return NextResponse.json(
+      {
+        text: created,
+        format: parsed.format,
+        wordCount,
+        detectedLanguage: detected,
+        detectedLanguageId: detectedRow?.id ?? null,
+      },
+      { status: 201 }
+    );
   } catch (error) {
     return handleApiError(error, 'No se pudo procesar el archivo subido.');
   }

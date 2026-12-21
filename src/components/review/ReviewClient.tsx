@@ -24,7 +24,9 @@ const SPEECH_LOCALES: Record<string, string> = {
 
 export function ReviewClient({ initialCards }: ReviewClientProps) {
   const { setDueCount, setStreakDays } = useAppShell();
-  const [cards] = useState<DueReviewCard[]>(initialCards);
+  const [cards, setCards] = useState<DueReviewCard[]>(initialCards);
+  const [sortMode, setSortMode] = useState<'priority' | 'due'>('priority');
+  const [loadingSort, setLoadingSort] = useState(false);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +60,33 @@ export function ReviewClient({ initialCards }: ReviewClientProps) {
     utterance.lang = SPEECH_LOCALES[currentCard.languageCode] ?? currentCard.languageCode;
     window.speechSynthesis.speak(utterance);
   }, [currentCard]);
+
+  const handleSortChange = useCallback(
+    async (nextSort: 'priority' | 'due') => {
+      if (nextSort === sortMode || loadingSort) return;
+      setSortMode(nextSort);
+      setLoadingSort(true);
+      try {
+        const res = await fetch(`/api/review?sort=${nextSort}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { cards?: DueReviewCard[] };
+        if (Array.isArray(data.cards)) {
+          setCards(data.cards);
+          setIndex(0);
+          setFlipped(false);
+          setReviewedCount(0);
+          setCorrectCount(0);
+          setPromotedCount(0);
+          cardShownAtRef.current = Date.now();
+        }
+      } catch {
+        // Keep current cards on network errors
+      } finally {
+        setLoadingSort(false);
+      }
+    },
+    [sortMode, loadingSort]
+  );
 
   const handleRate = useCallback(
     async (quality: Sm2Quality) => {
@@ -134,7 +163,26 @@ export function ReviewClient({ initialCards }: ReviewClientProps) {
           Repaso diario (SRS)
         </h1>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor="review-sort"
+              className="text-xs font-medium text-[var(--text-muted)]"
+            >
+              Orden
+            </label>
+            <select
+              id="review-sort"
+              value={sortMode}
+              disabled={loadingSort}
+              onChange={(e) => void handleSortChange(e.target.value as 'priority' | 'due')}
+              aria-label="Ordenar tarjetas de repaso"
+              className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-xs text-[var(--text-primary)] disabled:opacity-50"
+            >
+              <option value="priority">Prioridad SM-2</option>
+              <option value="due">Próximo repaso</option>
+            </select>
+          </div>
           <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
             {isFinished ? `${cards.length} / ${cards.length}` : `${index + 1} / ${cards.length}`}
           </span>

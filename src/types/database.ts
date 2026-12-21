@@ -142,6 +142,7 @@ export interface ApiUsageLogRow {
   translation_lookups: number;
   url_imports: number;
   tts_syntheses: number;
+  live_teacher_sessions: number;
   created_at: string;
   updated_at: string;
 }

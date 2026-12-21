@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -22,9 +22,26 @@ import {
   type TextSource,
   type TextWithStats,
 } from '@/types/domain';
+import type { LanguageRow } from '@/types/database';
 
 interface TextsLibraryClientProps {
   initialTexts: TextWithStats[];
+  languages: LanguageRow[];
+}
+
+interface DetectedLanguageInfo {
+  code: string;
+  name: string;
+  nativeName: string;
+  confidence: number;
+  source: string;
+  languageId: number | null;
+}
+
+interface DetectResponse {
+  detectedLanguage: DetectedLanguageInfo;
+  differsFromActive: boolean;
+  activeLanguageId: number;
 }
 
 const SOURCE_LABELS: Record<TextSource, string> = {
@@ -33,7 +50,38 @@ const SOURCE_LABELS: Record<TextSource, string> = {
   manual: 'Manual',
 };
 
-export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
+function LanguageSuggestionBanner({
+  detected,
+  currentLanguageId,
+  onAccept,
+}: {
+  detected: DetectedLanguageInfo | null;
+  currentLanguageId: number;
+  onAccept: () => void;
+}) {
+  if (!detected || detected.languageId === null || detected.languageId === currentLanguageId) {
+    return null;
+  }
+  return (
+    <div
+      role="status"
+      className="p-3 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] flex flex-wrap items-center justify-between gap-2 text-xs"
+    >
+      <span className="text-[var(--text-primary)]">
+        Idioma detectado: <strong>{detected.name}</strong> ({detected.nativeName}).
+      </span>
+      <button
+        type="button"
+        onClick={onAccept}
+        className="px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/40"
+      >
+        Cambiar a {detected.name}
+      </button>
+    </div>
+  );
+}
+
+export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClientProps) {
   const router = useRouter();
   const { activeLanguage } = useAppShell();
   const [texts, setTexts] = useState<TextWithStats[]>(initialTexts);
@@ -56,17 +104,23 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     wordCount: number;
   } | null>(null);
   const [urlLevel, setUrlLevel] = useState<CefrLevel>(activeLanguage.level);
+  const [urlLanguageId, setUrlLanguageId] = useState<number>(activeLanguage.languageId);
+  const [urlDetection, setUrlDetection] = useState<DetectedLanguageInfo | null>(null);
   const [autoGenerateTts, setAutoGenerateTts] = useState(false);
 
   // File upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileTitle, setFileTitle] = useState('');
   const [fileLevel, setFileLevel] = useState<CefrLevel>(activeLanguage.level);
+  const [fileLanguageId, setFileLanguageId] = useState<number>(activeLanguage.languageId);
+  const [fileDetection, setFileDetection] = useState<DetectedLanguageInfo | null>(null);
 
   // Manual text state
   const [manualTitle, setManualTitle] = useState('');
   const [manualBody, setManualBody] = useState('');
   const [manualLevel, setManualLevel] = useState<CefrLevel>(activeLanguage.level);
+  const [manualLanguageId, setManualLanguageId] = useState<number>(activeLanguage.languageId);
+  const [manualDetection, setManualDetection] = useState<DetectedLanguageInfo | null>(null);
 
   const filteredTexts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -83,6 +137,11 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     });
   }, [texts, search, levelFilter, sourceFilter, showAllLanguages, activeLanguage.languageId]);
 
+  const languageName = useCallback(
+    (id: number) => languages.find((l) => l.id === id)?.name ?? activeLanguage.name,
+    [languages, activeLanguage.name]
+  );
+
   const refreshTexts = async () => {
     const res = await fetch('/api/texts?all=1', { cache: 'no-store' });
     if (res.ok) {
@@ -91,8 +150,39 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     }
   };
 
+  const runDetection = useCallback(
+    async (text: string, htmlLang?: string | null): Promise<DetectedLanguageInfo | null> => {
+      if (text.trim().length < 12) return null;
+      try {
+        const res = await fetch('/api/texts/detect-language', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.slice(0, 800), htmlLang: htmlLang ?? null }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as DetectResponse;
+        return data.detectedLanguage ?? null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
   const openModal = (type: 'url' | 'file' | 'manual') => {
     setErrorMsg(null);
+    if (type === 'url') {
+      setUrlLanguageId(activeLanguage.languageId);
+      setUrlDetection(null);
+    } else if (type === 'file') {
+      setFileLanguageId(activeLanguage.languageId);
+      setFileDetection(null);
+      setSelectedFile(null);
+      setFileTitle('');
+    } else {
+      setManualLanguageId(activeLanguage.languageId);
+      setManualDetection(null);
+    }
     setModal(type);
   };
 
@@ -102,6 +192,36 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     setErrorMsg(null);
   };
 
+  // Escape closes the active modal (unless a request is in progress)
+  useEffect(() => {
+    if (!modal) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setModal(null);
+        setErrorMsg(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, busy]);
+
+  // Debounced live language detection for pasted manual text
+  useEffect(() => {
+    if (modal !== 'manual') return;
+    const text = manualBody.trim();
+    if (text.length < 20) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void runDetection(text).then((result) => {
+        if (!cancelled && result) setManualDetection(result);
+      });
+    }, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [manualBody, modal, runDetection]);
+
   const handleExtractUrl = async () => {
     if (!importUrl.trim()) {
       setErrorMsg('Pega una URL válida (https://...).');
@@ -109,6 +229,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     }
     setBusy(true);
     setErrorMsg(null);
+    setUrlDetection(null);
     try {
       const res = await fetch('/api/texts/import-url', {
         method: 'POST',
@@ -126,6 +247,9 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
         sourceUrl: data.article.sourceUrl,
         wordCount: data.wordCount,
       });
+      if (data.detectedLanguage) {
+        setUrlDetection(data.detectedLanguage as DetectedLanguageInfo);
+      }
     } catch {
       setErrorMsg('Error de red al intentar extraer la URL.');
     } finally {
@@ -147,6 +271,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
           level: urlLevel,
           source: 'url',
           sourceUrl: extractedPreview.sourceUrl,
+          languageId: urlLanguageId,
         }),
       });
       const data = await res.json();
@@ -172,6 +297,19 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
     }
   };
 
+  const handleFileChange = async (file: File | null) => {
+    setSelectedFile(file);
+    setFileDetection(null);
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const detected = await runDetection(content.slice(0, 800));
+      if (detected) setFileDetection(detected);
+    } catch {
+      // Ignore unreadable preview; detection is only a suggestion
+    }
+  };
+
   const handleUploadFile = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedFile) {
@@ -184,6 +322,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
       const formData = new FormData();
       formData.append('file', selectedFile);
       formData.append('level', fileLevel);
+      formData.append('languageId', String(fileLanguageId));
       if (fileTitle.trim()) formData.append('title', fileTitle.trim());
 
       const res = await fetch('/api/texts/import-file', {
@@ -220,6 +359,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
           body: manualBody,
           level: manualLevel,
           source: 'manual',
+          languageId: manualLanguageId,
         }),
       });
       const data = await res.json();
@@ -269,7 +409,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium transition-colors"
           >
             <Link2 className="w-4 h-4" aria-hidden="true" />
-            <span>+ Importar URL</span>
+            <span>Importar URL</span>
           </button>
 
           <button
@@ -304,6 +444,7 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar lectura por título o contenido..."
+            aria-label="Buscar lectura por título o contenido"
             className="w-full pl-9 pr-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 focus:border-[#F97316]"
           />
         </div>
@@ -450,11 +591,17 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
 
       {/* MODAL: IMPORT URL */}
       {modal === 'url' && (
-        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!busy) closeModal();
+          }}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Importar lectura desde URL"
+            onClick={(e) => e.stopPropagation()}
             className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[var(--shadow-modal)] max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
@@ -479,11 +626,15 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                <label
+                  htmlFor="url-import-input"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                >
                   Enlace público del artículo (http:// o https://)
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id="url-import-input"
                     type="url"
                     value={importUrl}
                     onChange={(e) => setImportUrl(e.target.value)}
@@ -513,11 +664,23 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                     </span>
                   </div>
 
+                  <LanguageSuggestionBanner
+                    detected={urlDetection}
+                    currentLanguageId={urlLanguageId}
+                    onAccept={() => {
+                      if (urlDetection?.languageId) setUrlLanguageId(urlDetection.languageId);
+                    }}
+                  />
+
                   <div>
-                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    <label
+                      htmlFor="url-preview-title"
+                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                    >
                       Título
                     </label>
                     <input
+                      id="url-preview-title"
                       type="text"
                       value={extractedPreview.title}
                       onChange={(e) =>
@@ -527,28 +690,59 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                      Nivel CEFR estimado
-                    </label>
-                    <select
-                      value={urlLevel}
-                      onChange={(e) => setUrlLevel(e.target.value as CefrLevel)}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
-                    >
-                      {CEFR_LEVELS.map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="url-level-select"
+                        className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                      >
+                        Nivel CEFR estimado
+                      </label>
+                      <select
+                        id="url-level-select"
+                        value={urlLevel}
+                        onChange={(e) => setUrlLevel(e.target.value as CefrLevel)}
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                      >
+                        {CEFR_LEVELS.map((l) => (
+                          <option key={l} value={l}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="url-language-select"
+                        className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                      >
+                        Idioma
+                      </label>
+                      <select
+                        id="url-language-select"
+                        value={urlLanguageId}
+                        onChange={(e) => setUrlLanguageId(Number(e.target.value))}
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                      >
+                        {languages.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    <label
+                      htmlFor="url-preview-body"
+                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                    >
                       Texto extraído
                     </label>
                     <textarea
+                      id="url-preview-body"
                       rows={6}
                       value={extractedPreview.body}
                       onChange={(e) =>
@@ -558,8 +752,12 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                     />
                   </div>
 
-                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <label
+                    htmlFor="url-auto-tts"
+                    className="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+                  >
                     <input
+                      id="url-auto-tts"
                       type="checkbox"
                       checked={autoGenerateTts}
                       onChange={(e) => setAutoGenerateTts(e.target.checked)}
@@ -594,13 +792,19 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
 
       {/* MODAL: UPLOAD .TXT / .SRT */}
       {modal === 'file' && (
-        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!busy) closeModal();
+          }}
+        >
           <form
             onSubmit={handleUploadFile}
             role="dialog"
             aria-modal="true"
             aria-label="Subir archivo .txt o .srt"
-            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-[var(--shadow-modal)]"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-[var(--shadow-modal)] max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -624,13 +828,17 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                <label
+                  htmlFor="file-upload-input"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                >
                   Archivo de texto o subtítulos (máx. 2 MB)
                 </label>
                 <input
+                  id="file-upload-input"
                   type="file"
                   accept=".txt,.srt,text/plain"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
                   className="w-full text-sm text-[var(--text-secondary)] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[var(--accent-soft-bg)] file:text-[var(--accent-text)] file:text-xs file:font-medium"
                 />
                 <p className="text-xs text-[var(--text-muted)] mt-1">
@@ -638,12 +846,24 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                 </p>
               </div>
 
+              <LanguageSuggestionBanner
+                detected={fileDetection}
+                currentLanguageId={fileLanguageId}
+                onAccept={() => {
+                  if (fileDetection?.languageId) setFileLanguageId(fileDetection.languageId);
+                }}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="file-title-input"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
                     Título personalizado (opcional)
                   </label>
                   <input
+                    id="file-title-input"
                     type="text"
                     value={fileTitle}
                     onChange={(e) => setFileTitle(e.target.value)}
@@ -653,10 +873,14 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="file-level-select"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
                     Nivel CEFR
                   </label>
                   <select
+                    id="file-level-select"
                     value={fileLevel}
                     onChange={(e) => setFileLevel(e.target.value as CefrLevel)}
                     className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
@@ -664,6 +888,27 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                     {CEFR_LEVELS.map((l) => (
                       <option key={l} value={l}>
                         {l}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="file-language-select"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
+                    Idioma
+                  </label>
+                  <select
+                    id="file-language-select"
+                    value={fileLanguageId}
+                    onChange={(e) => setFileLanguageId(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  >
+                    {languages.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
                       </option>
                     ))}
                   </select>
@@ -694,13 +939,19 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
 
       {/* MODAL: MANUAL PASTE */}
       {modal === 'manual' && (
-        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!busy) closeModal();
+          }}
+        >
           <form
             onSubmit={handleSaveManual}
             role="dialog"
             aria-modal="true"
             aria-label="Pegar texto manual"
-            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[var(--shadow-modal)]"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[var(--shadow-modal)] max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -723,12 +974,16 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
             )}
 
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="manual-title-input"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
                     Título
                   </label>
                   <input
+                    id="manual-title-input"
                     type="text"
                     required
                     value={manualTitle}
@@ -738,10 +993,14 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="manual-level-select"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
                     Nivel CEFR
                   </label>
                   <select
+                    id="manual-level-select"
                     value={manualLevel}
                     onChange={(e) => setManualLevel(e.target.value as CefrLevel)}
                     className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
@@ -753,17 +1012,53 @@ export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label
+                    htmlFor="manual-language-select"
+                    className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                  >
+                    Idioma
+                  </label>
+                  <select
+                    id="manual-language-select"
+                    value={manualLanguageId}
+                    onChange={(e) => setManualLanguageId(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  >
+                    {languages.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
+              <LanguageSuggestionBanner
+                detected={manualDetection}
+                currentLanguageId={manualLanguageId}
+                onAccept={() => {
+                  if (manualDetection?.languageId) setManualLanguageId(manualDetection.languageId);
+                }}
+              />
+
               <div>
-                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                  Contenido de la lectura ({activeLanguage.name})
+                <label
+                  htmlFor="manual-body-input"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                >
+                  Contenido de la lectura ({languageName(manualLanguageId)})
                 </label>
                 <textarea
+                  id="manual-body-input"
                   rows={8}
                   required
                   value={manualBody}
-                  onChange={(e) => setManualBody(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setManualBody(value);
+                    if (value.trim().length < 20) setManualDetection(null);
+                  }}
                   placeholder="Pega aquí un artículo, cuento o diálogo..."
                   className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] leading-relaxed"
                 />

@@ -1367,6 +1367,54 @@ export async function recordHeartbeat(
 }
 
 /* -------------------------------------------------------------------------- */
+/* 4b. Teacher Virtual practice minutes                                        */
+/* -------------------------------------------------------------------------- */
+
+export async function recordTeacherPractice(
+  userId: string,
+  languageId: number,
+  seconds: number
+): Promise<{ recordedSeconds: number; totalTodaySeconds: number; streakDays: number }> {
+  const recordedSeconds = Math.max(0, Math.min(900, Math.round(seconds)));
+  const todayIso = getUtcTodayString();
+
+  if (!isSupabaseConfigured()) {
+    const log = incrementDailyStudyLogDemo(userId, languageId, todayIso, {
+      readingSeconds: recordedSeconds,
+    });
+    const streakDays = recomputeAndPersistStreakDemo(userId, languageId, todayIso);
+    return {
+      recordedSeconds,
+      totalTodaySeconds: log.reading_seconds + log.review_seconds,
+      streakDays,
+    };
+  }
+
+  const supabase = await createClient();
+  const log = await incrementDailyStudyLogSupabase(
+    supabase,
+    userId,
+    languageId,
+    todayIso,
+    { readingSeconds: recordedSeconds }
+  );
+  const streakDays = await recomputeAndPersistStreakSupabase(
+    supabase,
+    userId,
+    languageId,
+    todayIso
+  );
+
+  return {
+    recordedSeconds,
+    totalTodaySeconds: log
+      ? log.reading_seconds + log.review_seconds
+      : recordedSeconds,
+    streakDays,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* 5. Vocabulary Lookup, Status, Notes & Export                                */
 /* -------------------------------------------------------------------------- */
 
@@ -1396,6 +1444,8 @@ export async function getVocabularyMapForLanguage(
         explanation: term.cached_explanation,
         example: term.cached_example,
         source: term.source,
+        easeFactor: uv.ease_factor,
+        intervalDays: uv.interval_days,
       };
     }
     return result;
@@ -1432,6 +1482,8 @@ export async function getVocabularyMapForLanguage(
       explanation: term.cached_explanation,
       example: term.cached_example,
       source: term.source,
+      easeFactor: row.ease_factor,
+      intervalDays: row.interval_days,
     };
   }
 
@@ -2435,6 +2487,28 @@ export async function getDashboardStatsData(
 /* 8. Daily API Usage Rate Limiting                                            */
 /* -------------------------------------------------------------------------- */
 
+declare global {
+  var __vocaversoLiveTeacherQuota: Map<string, number> | undefined;
+}
+
+function consumeInMemoryQuota(
+  userId: string,
+  bucket: RateLimitBucket,
+  limit: number,
+  now: Date
+): ConsumeQuotaResult {
+  const usageDate = getUtcTodayString(now);
+  const store = (globalThis.__vocaversoLiveTeacherQuota ??= new Map<string, number>());
+  const key = `${userId}:${usageDate}:${bucket}`;
+  const current = store.get(key) ?? 0;
+  if (current >= limit) {
+    return { allowed: false, bucket, used: current, limit, remaining: 0, usageDate };
+  }
+  const used = current + 1;
+  store.set(key, used);
+  return { allowed: true, bucket, used, limit, remaining: Math.max(0, limit - used), usageDate };
+}
+
 export async function consumeDailyQuota(
   userId: string,
   bucket: RateLimitBucket,
@@ -2457,6 +2531,7 @@ export async function consumeDailyQuota(
         translation_lookups: 0,
         url_imports: 0,
         tts_syntheses: 0,
+        live_teacher_sessions: 0,
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -2501,6 +2576,9 @@ export async function consumeDailyQuota(
   });
 
   if (error) {
+    if (bucket === "live_teacher_sessions") {
+      return consumeInMemoryQuota(userId, bucket, limit, now);
+    }
     throw new Error(`Error al verificar cuota diaria: ${error.message}`);
   }
 

@@ -41,6 +41,7 @@ export const RATE_LIMIT_BUCKETS = [
   "translation_lookups",
   "url_imports",
   "tts_syntheses",
+  "live_teacher_sessions",
 ] as const;
 export type RateLimitBucket = (typeof RATE_LIMIT_BUCKETS)[number];
 
@@ -113,6 +114,8 @@ export interface VocabMapEntry {
   explanation: string | null;
   example: string | null;
   source: VocabularySource;
+  easeFactor?: number;
+  intervalDays?: number;
 }
 
 export interface DueReviewCard {

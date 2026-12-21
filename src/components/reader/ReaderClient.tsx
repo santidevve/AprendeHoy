@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Loader2,
   Maximize2,
+  Mic,
   Minimize2,
   Pause,
   Pencil,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
@@ -30,6 +32,7 @@ import {
   splitIntoParagraphs,
   tokenizeParagraph,
 } from '@/lib/tokenizer';
+import { rankWordsInText } from '@/lib/wordPriority';
 import type {
   AudioStatus,
   TextWithStats,
@@ -55,6 +58,18 @@ const SPEECH_LOCALES: Record<string, string> = {
   es: 'es-ES',
 };
 
+const STATUS_LABELS: Record<VocabStatus, string> = {
+  new: 'Nueva',
+  learning: 'Aprendiendo',
+  known: 'Conocida',
+};
+
+const TIER_LABELS: Record<'high' | 'medium' | 'low', string> = {
+  high: 'alta',
+  medium: 'media',
+  low: 'baja',
+};
+
 function formatTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds || 0));
   const m = Math.floor(safe / 60);
@@ -69,6 +84,7 @@ export function ReaderClient({
   preferredTtsVoice,
 }: ReaderClientProps) {
   const { focusMode, setFocusMode, setDueCount, setStreakDays } = useAppShell();
+  const [prioritize, setPrioritize] = useState(true);
   const [vocabMap, setVocabMap] =
     useState<Record<string, VocabMapEntry>>(initialVocabMap);
   const [fontSize, setFontSize] = useState(19);
@@ -133,6 +149,25 @@ export function ReaderClient({
       tokens: tokenizeParagraph(rawParagraph, text.languageCode),
     }));
   }, [text.body, text.languageCode]);
+
+  const rankedWords = useMemo(
+    () =>
+      rankWordsInText({
+        body: text.body,
+        languageCode: text.languageCode,
+        vocabMap,
+        limit: 8,
+      }),
+    [text.body, text.languageCode, vocabMap]
+  );
+
+  const highPrioritySet = useMemo(
+    () =>
+      new Set(
+        rankedWords.filter((word) => word.tier === 'high').map((word) => word.normalizedTerm)
+      ),
+    [rankedWords]
+  );
 
   // Cleanup browser speech on unmount
   useEffect(() => {
@@ -485,6 +520,21 @@ export function ReaderClient({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setPrioritize((value) => !value)}
+            data-testid="prioritize-toggle"
+            aria-pressed={prioritize}
+            title="Resaltar las palabras clave de esta lectura"
+            className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors ${
+              prioritize
+                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Priorizar</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setFontSize((s) => Math.max(15, s - 2))}
             aria-label="Reducir tamaño de texto"
             className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)]"
@@ -706,6 +756,72 @@ export function ReaderClient({
         </div>
       )}
 
+      {/* Compact above-the-fold legend + keyword priority bar */}
+      <section
+        aria-label="Palabras clave del texto y leyenda"
+        className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl px-4 py-3 shadow-[var(--shadow-card)] space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-muted)]">
+            <span className="font-medium text-[var(--text-secondary)]">Palabras clave</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded bg-[var(--word-new-bg)] border border-[var(--word-new-border)]" />
+              Nueva (1)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded bg-[var(--word-learning-bg)]" />
+              Aprendiendo (2)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded bg-transparent border border-[var(--border-default)]" />
+              Conocida (3)
+            </span>
+          </div>
+
+          <Link
+            href={`/teacher?textId=${text.id}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs font-medium text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] transition-colors"
+          >
+            <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Practicar con Teacher</span>
+          </Link>
+        </div>
+
+        {rankedWords.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {rankedWords.map((word) => {
+              const tierClass =
+                word.tier === 'high'
+                  ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)] font-medium'
+                  : word.tier === 'medium'
+                    ? 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)]'
+                    : 'bg-transparent border-[var(--border-default)] text-[var(--text-muted)]';
+              return (
+                <button
+                  key={word.normalizedTerm}
+                  type="button"
+                  onClick={() =>
+                    handleLookup(
+                      word.displayTerm,
+                      extractSentenceContext(text.body, word.displayTerm)
+                    )
+                  }
+                  aria-label={`${word.displayTerm}, ${STATUS_LABELS[word.status]}, prioridad ${TIER_LABELS[word.tier]}, ${word.frequency} apariciones`}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs transition-colors hover:border-[#F97316] ${tierClass}`}
+                >
+                  <span>{word.displayTerm}</span>
+                  <span className="text-[10px] opacity-70 tabular-nums">×{word.frequency}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--text-muted)]">
+            Este texto no tiene palabras clave destacadas.
+          </p>
+        )}
+      </section>
+
       {/* Main Split: Reading Canvas + WordDrawer */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
         <article
@@ -728,12 +844,16 @@ export function ReaderClient({
                   const entry = vocabMap[tok.normalized];
                   const status: VocabStatus = entry?.status ?? 'new';
                   const isSelected = selectedNormalized === tok.normalized;
+                  const isHighPriority = prioritize && highPrioritySet.has(tok.normalized);
 
                   return (
                     <span
                       key={tok.index}
                       role="button"
                       tabIndex={0}
+                      aria-label={`${tok.text}, ${STATUS_LABELS[status]}${
+                        isHighPriority ? ', prioridad alta' : ''
+                      }`}
                       onClick={() =>
                         handleLookup(
                           tok.text,
@@ -751,7 +871,9 @@ export function ReaderClient({
                       }}
                       className={`word-chip word-${status} ${
                         isCjk ? 'word-chip-cjk' : ''
-                      } ${isSelected ? 'word-selected' : ''}`}
+                      } ${isHighPriority ? 'word-priority-high' : ''} ${
+                        isSelected ? 'word-selected' : ''
+                      }`}
                     >
                       {tok.text}
                     </span>
@@ -763,22 +885,8 @@ export function ReaderClient({
 
           <div
             dir="ltr"
-            className="mt-8 pt-4 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]"
+            className="mt-8 pt-4 border-t border-[var(--border-default)] flex items-center justify-end gap-3 text-xs text-[var(--text-muted)]"
           >
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-[var(--word-new-bg)] border border-[var(--word-new-border)]" />
-                Nueva (1)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-[var(--word-learning-bg)]" />
-                Aprendiendo (2)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-transparent border border-[var(--border-default)]" />
-                Conocida (3)
-              </span>
-            </div>
             <span>Tip: selecciona 2+ palabras para traducir una frase</span>
           </div>
         </article>
