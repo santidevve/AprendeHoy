@@ -1,0 +1,795 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  BookOpen,
+  FileText,
+  FileUp,
+  Globe,
+  Link2,
+  Loader2,
+  Search,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { useAppShell } from '@/components/AppShellContext';
+import {
+  CEFR_LEVELS,
+  type CefrLevel,
+  type TextSource,
+  type TextWithStats,
+} from '@/types/domain';
+
+interface TextsLibraryClientProps {
+  initialTexts: TextWithStats[];
+}
+
+const SOURCE_LABELS: Record<TextSource, string> = {
+  url: 'URL',
+  file: 'Archivo',
+  manual: 'Manual',
+};
+
+export function TextsLibraryClient({ initialTexts }: TextsLibraryClientProps) {
+  const router = useRouter();
+  const { activeLanguage } = useAppShell();
+  const [texts, setTexts] = useState<TextWithStats[]>(initialTexts);
+  const [search, setSearch] = useState('');
+  const [levelFilter, setLevelFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
+
+  // Active modal: null | 'url' | 'file' | 'manual'
+  const [modal, setModal] = useState<'url' | 'file' | 'manual' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // URL import state
+  const [importUrl, setImportUrl] = useState('');
+  const [extractedPreview, setExtractedPreview] = useState<{
+    title: string;
+    body: string;
+    sourceUrl: string;
+    wordCount: number;
+  } | null>(null);
+  const [urlLevel, setUrlLevel] = useState<CefrLevel>(activeLanguage.level);
+  const [autoGenerateTts, setAutoGenerateTts] = useState(false);
+
+  // File upload state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileTitle, setFileTitle] = useState('');
+  const [fileLevel, setFileLevel] = useState<CefrLevel>(activeLanguage.level);
+
+  // Manual text state
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualBody, setManualBody] = useState('');
+  const [manualLevel, setManualLevel] = useState<CefrLevel>(activeLanguage.level);
+
+  const filteredTexts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return texts.filter((t) => {
+      if (!showAllLanguages && t.language_id !== activeLanguage.languageId) {
+        return false;
+      }
+      if (levelFilter !== 'ALL' && t.level !== levelFilter) return false;
+      if (sourceFilter !== 'ALL' && t.source !== sourceFilter) return false;
+      if (q && !t.title.toLowerCase().includes(q) && !t.body.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [texts, search, levelFilter, sourceFilter, showAllLanguages, activeLanguage.languageId]);
+
+  const refreshTexts = async () => {
+    const res = await fetch('/api/texts?all=1', { cache: 'no-store' });
+    if (res.ok) {
+      const data = (await res.json()) as { texts: TextWithStats[] };
+      setTexts(data.texts);
+    }
+  };
+
+  const openModal = (type: 'url' | 'file' | 'manual') => {
+    setErrorMsg(null);
+    setModal(type);
+  };
+
+  const closeModal = () => {
+    if (busy) return;
+    setModal(null);
+    setErrorMsg(null);
+  };
+
+  const handleExtractUrl = async () => {
+    if (!importUrl.trim()) {
+      setErrorMsg('Pega una URL válida (https://...).');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/texts/import-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: importUrl.trim(), save: false }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'No se pudo extraer el artículo.');
+        return;
+      }
+      setExtractedPreview({
+        title: data.article.title,
+        body: data.article.body,
+        sourceUrl: data.article.sourceUrl,
+        wordCount: data.wordCount,
+      });
+    } catch {
+      setErrorMsg('Error de red al intentar extraer la URL.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveExtractedUrl = async () => {
+    if (!extractedPreview) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/texts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: extractedPreview.title,
+          body: extractedPreview.body,
+          level: urlLevel,
+          source: 'url',
+          sourceUrl: extractedPreview.sourceUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'No se pudo guardar la lectura.');
+        return;
+      }
+
+      const createdId = data.text?.id as string | undefined;
+      if (autoGenerateTts && createdId) {
+        void fetch(`/api/texts/${createdId}/audio`, { method: 'POST' }).catch(() => {});
+      }
+
+      setExtractedPreview(null);
+      setImportUrl('');
+      setModal(null);
+      await refreshTexts();
+      if (createdId) {
+        router.push(`/texts/${createdId}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUploadFile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedFile) {
+      setErrorMsg('Selecciona un archivo .txt o .srt.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('level', fileLevel);
+      if (fileTitle.trim()) formData.append('title', fileTitle.trim());
+
+      const res = await fetch('/api/texts/import-file', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'No se pudo importar el archivo.');
+        return;
+      }
+      setSelectedFile(null);
+      setFileTitle('');
+      setModal(null);
+      await refreshTexts();
+      if (data.text?.id) {
+        router.push(`/texts/${data.text.id}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveManual = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/texts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: manualTitle,
+          body: manualBody,
+          level: manualLevel,
+          source: 'manual',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'No se pudo guardar el texto.');
+        return;
+      }
+      setManualTitle('');
+      setManualBody('');
+      setModal(null);
+      await refreshTexts();
+      if (data.text?.id) {
+        router.push(`/texts/${data.text.id}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (id: string, title: string) => {
+    if (!window.confirm(`¿Eliminar la lectura "${title}" y su audio asociado?`)) {
+      return;
+    }
+    const res = await fetch(`/api/texts/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setTexts((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Lecturas
+          </h1>
+          <p className="text-sm text-[var(--text-muted)] mt-0.5">
+            Importa artículos desde cualquier URL, sube subtítulos (.srt / .txt) o pega tu propio texto
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openModal('url')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium transition-colors"
+          >
+            <Link2 className="w-4 h-4" aria-hidden="true" />
+            <span>+ Importar URL</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openModal('file')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
+          >
+            <FileUp className="w-4 h-4" aria-hidden="true" />
+            <span>Subir .txt / .srt</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openModal('manual')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
+          >
+            <FileText className="w-4 h-4" aria-hidden="true" />
+            <span>Pegar texto</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search
+            className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar lectura por título o contenido..."
+            className="w-full pl-9 pr-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 focus:border-[#F97316]"
+          />
+        </div>
+
+        <select
+          value={levelFilter}
+          onChange={(e) => setLevelFilter(e.target.value)}
+          aria-label="Filtrar por nivel"
+          className="px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+        >
+          <option value="ALL">Nivel: Todos</option>
+          {CEFR_LEVELS.map((lvl) => (
+            <option key={lvl} value={lvl}>
+              {lvl}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+          aria-label="Filtrar por origen"
+          className="px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+        >
+          <option value="ALL">Origen: Todos</option>
+          <option value="url">URL</option>
+          <option value="file">Archivo (.txt/.srt)</option>
+          <option value="manual">Manual</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={() => setShowAllLanguages((prev) => !prev)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+            showAllLanguages
+              ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+              : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+          }`}
+        >
+          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{showAllLanguages ? 'Todos los idiomas' : `Solo ${activeLanguage.name}`}</span>
+        </button>
+      </div>
+
+      {/* Readings Grid */}
+      {filteredTexts.length === 0 ? (
+        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-10 text-center space-y-3">
+          <BookOpen className="w-8 h-8 mx-auto text-[var(--text-faint)]" aria-hidden="true" />
+          <p className="text-sm font-medium text-[var(--text-primary)]">
+            No se encontraron lecturas con estos filtros.
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">
+            Prueba importando una URL, subiendo un archivo .srt/.txt o mostrando todos los idiomas.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredTexts.map((text) => (
+            <div
+              key={text.id}
+              className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-medium ${
+                      text.source === 'url'
+                        ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {SOURCE_LABELS[text.source]}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-medium">
+                    {text.level}
+                  </span>
+                  {showAllLanguages && (
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                      {text.languageName}
+                    </span>
+                  )}
+                  <span className="text-[var(--text-muted)]">{text.estimatedMinutes} min</span>
+                  <span className="ml-auto inline-flex items-center gap-1">
+                    {text.audio_status === 'ready' ? (
+                      <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-medium">
+                        <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Audio
+                      </span>
+                    ) : (
+                      <span className="text-[var(--text-faint)]">Sin audio</span>
+                    )}
+                  </span>
+                </div>
+
+                <h2
+                  dir={text.isRtl ? 'rtl' : 'ltr'}
+                  className="font-semibold text-[var(--text-primary)] leading-snug line-clamp-2"
+                >
+                  {text.title}
+                </h2>
+
+                {text.source_url && (
+                  <p className="text-xs text-[var(--text-muted)] truncate">
+                    {text.source_url.replace(/^https?:\/\//, '')}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                    <div
+                      className="h-full bg-[#F97316]"
+                      style={{ width: `${text.knownPercentage}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-1">
+                    <span>{text.knownPercentage}% conocidas</span>
+                    <span>{text.word_count} palabras</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/texts/${text.id}`}
+                    className="flex-1 text-center py-2 rounded-lg border border-[var(--border-default)] hover:border-[#F97316] hover:text-[var(--accent-text)] text-sm font-medium text-[var(--text-primary)] transition-colors"
+                  >
+                    Leer
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(text.id, text.title)}
+                    aria-label={`Eliminar ${text.title}`}
+                    className="p-2 rounded-lg border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--state-error-bg)] hover:text-[var(--state-error-text)] hover:border-[var(--state-error-border)] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* MODAL: IMPORT URL */}
+      {modal === 'url' && (
+        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Importar lectura desde URL"
+            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[var(--shadow-modal)] max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                Importar lectura desde URL
+              </h2>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Cerrar"
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)]">
+                {errorMsg}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  Enlace público del artículo (http:// o https://)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={importUrl}
+                    onChange={(e) => setImportUrl(e.target.value)}
+                    placeholder="https://en.wikipedia.org/wiki/..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[#F97316]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleExtractUrl}
+                    disabled={busy}
+                    className="px-4 py-2 rounded-lg bg-[var(--text-primary)] text-[var(--bg-card)] text-xs font-medium hover:opacity-90 disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Extraer</span>
+                  </button>
+                </div>
+              </div>
+
+              {extractedPreview && (
+                <div className="space-y-3 p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[var(--accent-text)]">
+                      Vista previa editable (Readability)
+                    </span>
+                    <span className="text-[var(--text-muted)]">
+                      {extractedPreview.wordCount} palabras
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                      Título
+                    </label>
+                    <input
+                      type="text"
+                      value={extractedPreview.title}
+                      onChange={(e) =>
+                        setExtractedPreview({ ...extractedPreview, title: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                      Nivel CEFR estimado
+                    </label>
+                    <select
+                      value={urlLevel}
+                      onChange={(e) => setUrlLevel(e.target.value as CefrLevel)}
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                    >
+                      {CEFR_LEVELS.map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                      Texto extraído
+                    </label>
+                    <textarea
+                      rows={6}
+                      value={extractedPreview.body}
+                      onChange={(e) =>
+                        setExtractedPreview({ ...extractedPreview, body: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-xs text-[var(--text-primary)] leading-relaxed"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={autoGenerateTts}
+                      onChange={(e) => setAutoGenerateTts(e.target.checked)}
+                      className="accent-[#F97316]"
+                    />
+                    <span>Generar audio MS Edge TTS automáticamente al guardar</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="px-4 py-2 rounded-lg border border-[var(--border-default)] text-sm font-medium text-[var(--text-primary)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveExtractedUrl}
+                disabled={!extractedPreview || busy}
+                className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-white text-sm font-medium"
+              >
+                Guardar lectura
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: UPLOAD .TXT / .SRT */}
+      {modal === 'file' && (
+        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUploadFile}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Subir archivo .txt o .srt"
+            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-[var(--shadow-modal)]"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                Subir archivo .txt o .srt
+              </h2>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Cerrar"
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)]">
+                {errorMsg}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  Archivo de texto o subtítulos (máx. 2 MB)
+                </label>
+                <input
+                  type="file"
+                  accept=".txt,.srt,text/plain"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                  className="w-full text-sm text-[var(--text-secondary)] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[var(--accent-soft-bg)] file:text-[var(--accent-text)] file:text-xs file:font-medium"
+                />
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  En archivos .srt se eliminan automáticamente marcas de tiempo, numeración y etiquetas HTML.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    Título personalizado (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={fileTitle}
+                    onChange={(e) => setFileTitle(e.target.value)}
+                    placeholder="Se toma del nombre del archivo"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    Nivel CEFR
+                  </label>
+                  <select
+                    value={fileLevel}
+                    onChange={(e) => setFileLevel(e.target.value as CefrLevel)}
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  >
+                    {CEFR_LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="px-4 py-2 rounded-lg border border-[var(--border-default)] text-sm font-medium text-[var(--text-primary)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={!selectedFile || busy}
+                className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center gap-1.5"
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Importar archivo</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: MANUAL PASTE */}
+      {modal === 'manual' && (
+        <div className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveManual}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pegar texto manual"
+            className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[var(--shadow-modal)]"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                Pegar texto manual
+              </h2>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Cerrar"
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)]">
+                {errorMsg}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    Título
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={manualTitle}
+                    onChange={(e) => setManualTitle(e.target.value)}
+                    placeholder="Ej. A Quiet Morning in London"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    Nivel CEFR
+                  </label>
+                  <select
+                    value={manualLevel}
+                    onChange={(e) => setManualLevel(e.target.value as CefrLevel)}
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+                  >
+                    {CEFR_LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  Contenido de la lectura ({activeLanguage.name})
+                </label>
+                <textarea
+                  rows={8}
+                  required
+                  value={manualBody}
+                  onChange={(e) => setManualBody(e.target.value)}
+                  placeholder="Pega aquí un artículo, cuento o diálogo..."
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] leading-relaxed"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="px-4 py-2 rounded-lg border border-[var(--border-default)] text-sm font-medium text-[var(--text-primary)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center gap-1.5"
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Guardar lectura</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
