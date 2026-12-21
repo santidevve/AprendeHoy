@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
 import {
+  getVoiceLocale,
   getVoicesForLanguage,
   resolveVoiceForLanguage,
 } from '@/lib/edgeVoices';
@@ -360,7 +361,10 @@ export function ReaderClient({
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(word);
-    utterance.lang = SPEECH_LOCALES[text.languageCode] ?? text.languageCode;
+    utterance.lang = getVoiceLocale(
+      selectedVoice,
+      SPEECH_LOCALES[text.languageCode] ?? text.languageCode
+    );
     window.speechSynthesis.speak(utterance);
   };
 
@@ -373,7 +377,10 @@ export function ReaderClient({
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text.body);
-    utterance.lang = SPEECH_LOCALES[text.languageCode] ?? text.languageCode;
+    utterance.lang = getVoiceLocale(
+      selectedVoice,
+      SPEECH_LOCALES[text.languageCode] ?? text.languageCode
+    );
     utterance.rate = playbackRate;
     utterance.onend = () => setBrowserSpeechActive(false);
     utterance.onerror = () => setBrowserSpeechActive(false);

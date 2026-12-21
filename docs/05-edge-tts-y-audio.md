@@ -9,15 +9,15 @@ Vocaverso utiliza el paquete **`msedge-tts`** (sin API key ni costos por caracte
 | Idioma | Voz por defecto | Voces alternativas |
 |---|---|---|
 | Inglés (`en`) | `en-US-AriaNeural` | `en-GB-SoniaNeural`, `en-US-GuyNeural` |
-| Francés (`fr`) | `fr-FR-DeniseNeural` | `fr-FR-HenriNeural` |
+| Francés (`fr`) | `fr-FR-YvetteNeural` | `fr-FR-YvesNeural`, `fr-CA-SylvieNeural`, `fr-CA-JeanNeural`, `fr-BE-CharlineNeural`, `fr-BE-GerardNeural`, `fr-CH-ArianeNeural`, `fr-CH-FabriceNeural` |
 | Alemán (`de`) | `de-DE-KatjaNeural` | `de-DE-ConradNeural` |
-| Italiano (`it`) | `it-IT-ElsaNeural` | `it-IT-DiegoNeural` |
+| Italiano (`it`) | `it-IT-IsabellaNeural` | `it-IT-DiegoNeural` |
 | Portugués (`pt`) | `pt-BR-FranciscaNeural` | `pt-BR-AntonioNeural` |
 | Japonés (`ja`) | `ja-JP-NanamiNeural` | `ja-JP-KeitaNeural` |
 | Árabe (`ar`) | `ar-SA-ZariyahNeural` | `ar-SA-HamedNeural` |
 | Español (`es`) | `es-ES-ElviraNeural` | `es-MX-DaliaNeural` |
 
-`resolveVoiceForLanguage(preferredVoice, textLangCode)` garantiza que siempre se use una voz compatible con el idioma real de la lectura (por ejemplo, si tu voz guardada es inglesa pero abres una lectura japonesa, selecciona automáticamente `ja-JP-NanamiNeural`).
+`resolveVoiceForLanguage(preferredVoice, textLangCode)` garantiza que siempre se use una voz compatible con el idioma real de la lectura (por ejemplo, si tu voz guardada es inglesa pero abres una lectura japonesa, selecciona automáticamente `ja-JP-NanamiNeural`). Las voces heredadas (`fr-FR-DeniseNeural`, `fr-FR-HenriNeural`, `it-IT-ElsaNeural`) siguen siendo válidas mediante `LEGACY_VOICE_ALIASES` y se redirigen al catálogo activo sin romper preferencias guardadas.
 
 ## Seguridad SSML, fragmentación y caché
 

@@ -7,6 +7,7 @@ import {
 import {
   escapeSsmlText,
   getDefaultVoiceForLanguage,
+  getVoiceLocale,
   isValidEdgeVoice,
   resolveVoiceForLanguage,
   splitTextForTts,
@@ -65,6 +66,41 @@ describe('MS Edge TTS catalog and SSML utilities', () => {
       'Coffee &amp; &lt;Tea&gt; &quot;hot&quot;'
     );
     expect(splitTextForTts('Para 1.\n\nPara 2.', 10)).toHaveLength(2);
+  });
+
+  it('supports verified French and Italian voices, regional locales, and legacy aliases', () => {
+    expect(getDefaultVoiceForLanguage('fr')).toBe('fr-FR-YvetteNeural');
+    expect(getDefaultVoiceForLanguage('it')).toBe('it-IT-IsabellaNeural');
+
+    expect(isValidEdgeVoice('fr-CA-SylvieNeural')).toBe(true);
+    expect(isValidEdgeVoice('fr-BE-CharlineNeural')).toBe(true);
+    expect(isValidEdgeVoice('fr-CH-ArianeNeural')).toBe(true);
+    expect(isValidEdgeVoice('it-IT-IsabellaNeural')).toBe(true);
+    expect(isValidEdgeVoice('it-IT-DiegoNeural')).toBe(true);
+
+    // Legacy IDs remain valid and resolve to current catalog defaults
+    expect(isValidEdgeVoice('fr-FR-DeniseNeural')).toBe(true);
+    expect(isValidEdgeVoice('fr-FR-HenriNeural')).toBe(true);
+    expect(isValidEdgeVoice('it-IT-ElsaNeural')).toBe(true);
+    expect(resolveVoiceForLanguage('fr-FR-DeniseNeural', 'fr')).toBe('fr-FR-YvetteNeural');
+    expect(resolveVoiceForLanguage('fr-FR-HenriNeural', 'fr')).toBe('fr-FR-YvesNeural');
+    expect(resolveVoiceForLanguage('it-IT-ElsaNeural', 'it')).toBe('it-IT-IsabellaNeural');
+
+    // Cross-language fallback
+    expect(resolveVoiceForLanguage('en-US-AriaNeural', 'fr')).toBe('fr-FR-YvetteNeural');
+    expect(resolveVoiceForLanguage('en-US-AriaNeural', 'it')).toBe('it-IT-IsabellaNeural');
+
+    // Regional locale helper for browser speech fallback
+    expect(getVoiceLocale('fr-CA-SylvieNeural', 'fr-FR')).toBe('fr-CA');
+    expect(getVoiceLocale('fr-BE-CharlineNeural', 'fr-FR')).toBe('fr-BE');
+    expect(getVoiceLocale('fr-CH-ArianeNeural', 'fr-FR')).toBe('fr-CH');
+    expect(getVoiceLocale('it-IT-IsabellaNeural', 'it-IT')).toBe('it-IT');
+    expect(getVoiceLocale('fr-FR-DeniseNeural', 'fr-FR')).toBe('fr-FR');
+
+    // Escapes French/Italian apostrophes & ampersands cleanly while preserving accents
+    expect(escapeSsmlText("L'école d'été à Paris & l'caffè è ottimo")).toBe(
+      'L&apos;école d&apos;été à Paris &amp; l&apos;caffè è ottimo'
+    );
   });
 });
 

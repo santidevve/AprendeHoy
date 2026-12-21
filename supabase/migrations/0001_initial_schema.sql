@@ -233,9 +233,9 @@ CREATE INDEX IF NOT EXISTS idx_api_usage_logs_user_date
 INSERT INTO public.languages (code, name, native_name, is_rtl, default_tts_voice)
 VALUES
   ('en', 'Inglés',    'English',   false, 'en-US-AriaNeural'),
-  ('fr', 'Francés',   'Français',  false, 'fr-FR-DeniseNeural'),
+  ('fr', 'Francés',   'Français',  false, 'fr-FR-YvetteNeural'),
   ('de', 'Alemán',    'Deutsch',   false, 'de-DE-KatjaNeural'),
-  ('it', 'Italiano',  'Italiano',  false, 'it-IT-ElsaNeural'),
+  ('it', 'Italiano',  'Italiano',  false, 'it-IT-IsabellaNeural'),
   ('pt', 'Portugués', 'Português', false, 'pt-BR-FranciscaNeural'),
   ('ja', 'Japonés',   '日本語',     false, 'ja-JP-NanamiNeural'),
   ('ar', 'Árabe',     'العربية',    true,  'ar-SA-ZariyahNeural'),

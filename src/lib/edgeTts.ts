@@ -7,7 +7,9 @@ import {
 export {
   DEFAULT_EDGE_VOICES,
   EDGE_VOICE_CATALOG,
+  LEGACY_VOICE_ALIASES,
   getDefaultVoiceForLanguage,
+  getVoiceLocale,
   getVoicesForLanguage,
   isValidEdgeVoice,
   resolveVoiceForLanguage,
