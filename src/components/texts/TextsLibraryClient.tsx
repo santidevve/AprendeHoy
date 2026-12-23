@@ -11,6 +11,7 @@ import {
   Link2,
   Loader2,
   Search,
+  Sparkles,
   Trash2,
   Volume2,
   X,
@@ -38,10 +39,15 @@ interface DetectedLanguageInfo {
   languageId: number | null;
 }
 
-interface DetectResponse {
+interface TextAiAnalysis {
   detectedLanguage: DetectedLanguageInfo;
   differsFromActive: boolean;
-  activeLanguageId: number;
+  suggestedLevel: CefrLevel | null;
+  suggestedTitle: string | null;
+  summaryEs: string | null;
+  keywords: string[];
+  formattedText: string | null;
+  source: 'gemini' | 'fallback';
 }
 
 const SOURCE_LABELS: Record<TextSource, string> = {
@@ -81,6 +87,119 @@ function LanguageSuggestionBanner({
   );
 }
 
+function AiTextAnalysisCard({
+  analysis,
+  currentLevel,
+  onApplyLevel,
+  onApplyTitle,
+  cleanedApplied,
+  onApplyCleanup,
+  onRestoreOriginal,
+}: {
+  analysis: TextAiAnalysis | null;
+  currentLevel: CefrLevel;
+  onApplyLevel: (level: CefrLevel) => void;
+  onApplyTitle?: (title: string) => void;
+  cleanedApplied?: boolean;
+  onApplyCleanup?: (formatted: string) => void;
+  onRestoreOriginal?: () => void;
+}) {
+  if (!analysis) return null;
+  const hasContent =
+    analysis.summaryEs ||
+    (analysis.suggestedLevel && analysis.suggestedLevel !== currentLevel) ||
+    (analysis.suggestedTitle && onApplyTitle) ||
+    analysis.keywords.length > 0 ||
+    (analysis.formattedText && onApplyCleanup);
+  if (!hasContent) return null;
+
+  return (
+    <div className="p-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] space-y-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--accent-text)]">
+          <Sparkles className="w-3.5 h-3.5 text-[#F97316]" aria-hidden="true" />
+          <span>
+            {analysis.source === 'gemini'
+              ? 'Análisis con Google AI Studio'
+              : 'Análisis rápido local'}
+          </span>
+        </span>
+        {analysis.suggestedLevel && analysis.suggestedLevel !== currentLevel && (
+          <button
+            type="button"
+            onClick={() => onApplyLevel(analysis.suggestedLevel!)}
+            className="px-2 py-0.5 rounded-md bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-text)] font-medium hover:bg-[var(--accent-soft-surface)] transition-colors"
+          >
+            Usar nivel {analysis.suggestedLevel}
+          </button>
+        )}
+      </div>
+
+      {analysis.summaryEs && (
+        <p className="text-[var(--text-secondary)] leading-relaxed">{analysis.summaryEs}</p>
+      )}
+
+      {analysis.suggestedTitle && onApplyTitle && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[var(--text-muted)]">
+            Título sugerido: <strong className="text-[var(--text-primary)]">{analysis.suggestedTitle}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => onApplyTitle(analysis.suggestedTitle!)}
+            className="text-[var(--accent-text)] font-medium hover:underline"
+          >
+            Aplicar título
+          </button>
+        </div>
+      )}
+
+      {analysis.keywords.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[var(--text-muted)] mr-0.5">Claves:</span>
+          {analysis.keywords.slice(0, 6).map((kw) => (
+            <span
+              key={kw}
+              className="px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+            >
+              {kw}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {analysis.formattedText && onApplyCleanup && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-default)]">
+          {cleanedApplied ? (
+            <>
+              <span className="text-[var(--state-success-text)] font-medium">
+                Formato limpio aplicado
+              </span>
+              {onRestoreOriginal && (
+                <button
+                  type="button"
+                  onClick={onRestoreOriginal}
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline"
+                >
+                  Restaurar original
+                </button>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onApplyCleanup(analysis.formattedText!)}
+              className="px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-[var(--text-primary)] font-medium transition-colors"
+            >
+              Limpiar saltos de línea con IA
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClientProps) {
   const router = useRouter();
   const { activeLanguage } = useAppShell();
@@ -103,9 +222,11 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     sourceUrl: string;
     wordCount: number;
   } | null>(null);
+  const [urlOriginalBody, setUrlOriginalBody] = useState<string | null>(null);
   const [urlLevel, setUrlLevel] = useState<CefrLevel>(activeLanguage.level);
   const [urlLanguageId, setUrlLanguageId] = useState<number>(activeLanguage.languageId);
   const [urlDetection, setUrlDetection] = useState<DetectedLanguageInfo | null>(null);
+  const [urlAnalysis, setUrlAnalysis] = useState<TextAiAnalysis | null>(null);
   const [autoGenerateTts, setAutoGenerateTts] = useState(false);
 
   // File upload state
@@ -114,13 +235,16 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
   const [fileLevel, setFileLevel] = useState<CefrLevel>(activeLanguage.level);
   const [fileLanguageId, setFileLanguageId] = useState<number>(activeLanguage.languageId);
   const [fileDetection, setFileDetection] = useState<DetectedLanguageInfo | null>(null);
+  const [fileAnalysis, setFileAnalysis] = useState<TextAiAnalysis | null>(null);
 
   // Manual text state
   const [manualTitle, setManualTitle] = useState('');
   const [manualBody, setManualBody] = useState('');
+  const [manualOriginalBody, setManualOriginalBody] = useState<string | null>(null);
   const [manualLevel, setManualLevel] = useState<CefrLevel>(activeLanguage.level);
   const [manualLanguageId, setManualLanguageId] = useState<number>(activeLanguage.languageId);
   const [manualDetection, setManualDetection] = useState<DetectedLanguageInfo | null>(null);
+  const [manualAnalysis, setManualAnalysis] = useState<TextAiAnalysis | null>(null);
 
   const filteredTexts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -175,18 +299,25 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     return () => clearTimeout(timer);
   }, [search]);
 
-  const runDetection = useCallback(
-    async (text: string, htmlLang?: string | null): Promise<DetectedLanguageInfo | null> => {
-      if (text.trim().length < 12) return null;
+  const runAnalysis = useCallback(
+    async (
+      text: string,
+      opts?: { title?: string; htmlLang?: string | null; includeCleanup?: boolean }
+    ): Promise<TextAiAnalysis | null> => {
+      if (text.trim().length < 15) return null;
       try {
-        const res = await fetch('/api/texts/detect-language', {
+        const res = await fetch('/api/texts/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text.slice(0, 800), htmlLang: htmlLang ?? null }),
+          body: JSON.stringify({
+            text: text.slice(0, 12_000),
+            title: opts?.title || undefined,
+            htmlLang: opts?.htmlLang ?? null,
+            includeCleanup: opts?.includeCleanup ?? true,
+          }),
         });
         if (!res.ok) return null;
-        const data = (await res.json()) as DetectResponse;
-        return data.detectedLanguage ?? null;
+        return (await res.json()) as TextAiAnalysis;
       } catch {
         return null;
       }
@@ -199,14 +330,19 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     if (type === 'url') {
       setUrlLanguageId(activeLanguage.languageId);
       setUrlDetection(null);
+      setUrlAnalysis(null);
+      setUrlOriginalBody(null);
     } else if (type === 'file') {
       setFileLanguageId(activeLanguage.languageId);
       setFileDetection(null);
+      setFileAnalysis(null);
       setSelectedFile(null);
       setFileTitle('');
     } else {
       setManualLanguageId(activeLanguage.languageId);
       setManualDetection(null);
+      setManualAnalysis(null);
+      setManualOriginalBody(null);
     }
     setModal(type);
   };
@@ -230,22 +366,25 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [modal, busy]);
 
-  // Debounced live language detection for pasted manual text
+  // Debounced live AI analysis for pasted manual text
   useEffect(() => {
     if (modal !== 'manual') return;
     const text = manualBody.trim();
-    if (text.length < 20) return;
+    if (text.length < 25 || manualOriginalBody !== null) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void runDetection(text).then((result) => {
-        if (!cancelled && result) setManualDetection(result);
+      void runAnalysis(text, { title: manualTitle, includeCleanup: true }).then((result) => {
+        if (!cancelled && result) {
+          setManualAnalysis(result);
+          setManualDetection(result.detectedLanguage);
+        }
       });
-    }, 700);
+    }, 800);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [manualBody, modal, runDetection]);
+  }, [manualBody, manualTitle, manualOriginalBody, modal, runAnalysis]);
 
   const handleExtractUrl = async () => {
     if (!importUrl.trim()) {
@@ -255,6 +394,8 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     setBusy(true);
     setErrorMsg(null);
     setUrlDetection(null);
+    setUrlAnalysis(null);
+    setUrlOriginalBody(null);
     try {
       const res = await fetch('/api/texts/import-url', {
         method: 'POST',
@@ -275,6 +416,16 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
       if (data.detectedLanguage) {
         setUrlDetection(data.detectedLanguage as DetectedLanguageInfo);
       }
+      void runAnalysis(data.article.body, {
+        title: data.article.title,
+        htmlLang: data.article.htmlLang ?? null,
+        includeCleanup: true,
+      }).then((analysis) => {
+        if (analysis) {
+          setUrlAnalysis(analysis);
+          setUrlDetection(analysis.detectedLanguage);
+        }
+      });
     } catch {
       setErrorMsg('Error de red al intentar extraer la URL.');
     } finally {
@@ -325,13 +476,20 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
   const handleFileChange = async (file: File | null) => {
     setSelectedFile(file);
     setFileDetection(null);
+    setFileAnalysis(null);
     if (!file) return;
     try {
       const content = await file.text();
-      const detected = await runDetection(content.slice(0, 800));
-      if (detected) setFileDetection(detected);
+      const analysis = await runAnalysis(content.slice(0, 12_000), {
+        title: file.name.replace(/\.(txt|srt)$/i, ''),
+        includeCleanup: false,
+      });
+      if (analysis) {
+        setFileAnalysis(analysis);
+        setFileDetection(analysis.detectedLanguage);
+      }
     } catch {
-      // Ignore unreadable preview; detection is only a suggestion
+      // Ignore unreadable preview; analysis is only a suggestion
     }
   };
 
@@ -777,6 +935,23 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                     />
                   </div>
 
+                  <AiTextAnalysisCard
+                    analysis={urlAnalysis}
+                    currentLevel={urlLevel}
+                    onApplyLevel={(lvl) => setUrlLevel(lvl)}
+                    cleanedApplied={urlOriginalBody !== null}
+                    onApplyCleanup={(formatted) => {
+                      setUrlOriginalBody(extractedPreview.body);
+                      setExtractedPreview({ ...extractedPreview, body: formatted });
+                    }}
+                    onRestoreOriginal={() => {
+                      if (urlOriginalBody !== null) {
+                        setExtractedPreview({ ...extractedPreview, body: urlOriginalBody });
+                        setUrlOriginalBody(null);
+                      }
+                    }}
+                  />
+
                   <label
                     htmlFor="url-auto-tts"
                     className="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
@@ -877,6 +1052,13 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                 onAccept={() => {
                   if (fileDetection?.languageId) setFileLanguageId(fileDetection.languageId);
                 }}
+              />
+
+              <AiTextAnalysisCard
+                analysis={fileAnalysis}
+                currentLevel={fileLevel}
+                onApplyLevel={(lvl) => setFileLevel(lvl)}
+                onApplyTitle={(title) => setFileTitle(title)}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1067,6 +1249,24 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                 }}
               />
 
+              <AiTextAnalysisCard
+                analysis={manualAnalysis}
+                currentLevel={manualLevel}
+                onApplyLevel={(lvl) => setManualLevel(lvl)}
+                onApplyTitle={(title) => setManualTitle(title)}
+                cleanedApplied={manualOriginalBody !== null}
+                onApplyCleanup={(formatted) => {
+                  setManualOriginalBody(manualBody);
+                  setManualBody(formatted);
+                }}
+                onRestoreOriginal={() => {
+                  if (manualOriginalBody !== null) {
+                    setManualBody(manualOriginalBody);
+                    setManualOriginalBody(null);
+                  }
+                }}
+              />
+
               <div>
                 <label
                   htmlFor="manual-body-input"
@@ -1082,7 +1282,11 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                   onChange={(e) => {
                     const value = e.target.value;
                     setManualBody(value);
-                    if (value.trim().length < 20) setManualDetection(null);
+                    if (value.trim().length < 20) {
+                      setManualDetection(null);
+                      setManualAnalysis(null);
+                      setManualOriginalBody(null);
+                    }
                   }}
                   placeholder="Pega aquí un artículo, cuento o diálogo..."
                   className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] leading-relaxed"

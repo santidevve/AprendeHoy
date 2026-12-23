@@ -27,6 +27,19 @@ const teacherTokenSchema = z.object({
   scenario: z.enum(TEACHER_SCENARIOS).default('free'),
   voice: z.enum(LIVE_VOICES).optional(),
   textId: z.string().trim().uuid('El identificador de la lectura no es válido.').optional(),
+  keywords: z.array(z.string().trim().min(1).max(80)).max(12).optional(),
+  mission: z
+    .object({
+      title: z.string().min(1).max(120),
+      summary: z.string().min(1).max(260),
+      steps: z.tuple([
+        z.string().min(1).max(160),
+        z.string().min(1).max(160),
+        z.string().min(1).max(160),
+      ]),
+      source: z.enum(['gemini', 'fallback']).optional().default('fallback'),
+    })
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -51,7 +64,7 @@ export async function POST(request: Request) {
     const { profile, activeLanguage } = await getProfileAndActiveLanguage(auth.user.id);
 
     let languageCode = activeLanguage.code;
-    let keywords: string[] = [];
+    let keywords: string[] = (payload.keywords ?? []).slice(0, 8);
 
     if (payload.textId) {
       const text = await getTextById(auth.user.id, payload.textId);
@@ -62,12 +75,14 @@ export async function POST(request: Request) {
         );
       }
       languageCode = text.languageCode;
-      keywords = rankWordsInText({
-        body: text.body,
-        languageCode: text.languageCode,
-        limit: 8,
-      }).map((word) => word.displayTerm);
-    } else {
+      if (keywords.length === 0) {
+        keywords = rankWordsInText({
+          body: text.body,
+          languageCode: text.languageCode,
+          limit: 8,
+        }).map((word) => word.displayTerm);
+      }
+    } else if (keywords.length === 0) {
       const vocabMap = await getVocabularyMapForLanguage(
         auth.user.id,
         activeLanguage.languageId
@@ -89,6 +104,7 @@ export async function POST(request: Request) {
       nativeLanguageName: nativeLanguageInfo.name,
       scenario: payload.scenario,
       keywords,
+      mission: payload.mission ?? null,
     });
 
     const tokenData = await createLiveEphemeralToken({

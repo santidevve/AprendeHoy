@@ -4,13 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Check,
   Loader2,
   Mic,
   MicOff,
   PhoneCall,
   PhoneOff,
+  Plus,
+  RefreshCw,
   Send,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
 import {
@@ -22,8 +26,14 @@ import {
   LIVE_VOICES,
   MAX_TEACHER_SESSION_SECONDS,
   SCENARIO_LABELS,
+  TEACHER_QUICK_ACTIONS,
   TEACHER_SCENARIOS,
+  getFallbackMission,
+  normalizeWordForMatch,
   type LiveVoice,
+  type TeacherFeedback,
+  type TeacherMission,
+  type TeacherQuickActionKey,
   type TeacherScenario,
 } from '@/lib/teacherPrompt';
 import type { CefrLevel } from '@/types/domain';
@@ -125,11 +135,10 @@ export function TeacherClient({
   nativeLanguageCode,
   readingContext,
 }: TeacherClientProps) {
-  const { setStreakDays } = useAppShell();
+  const { setStreakDays, setDueCount, activeLanguage } = useAppShell();
 
-  const [scenario, setScenario] = useState<TeacherScenario>(
-    readingContext ? 'reading' : 'free'
-  );
+  const initialScenario: TeacherScenario = readingContext ? 'reading' : 'free';
+  const [scenario, setScenario] = useState<TeacherScenario>(initialScenario);
   const [voice, setVoice] = useState<LiveVoice>(DEFAULT_LIVE_VOICE);
   const [status, setStatus] = useState<LiveSessionStatus>('idle');
   const [tokenBusy, setTokenBusy] = useState(false);
@@ -147,6 +156,18 @@ export function TeacherClient({
     initialLanguageNativeName
   );
   const [keywords, setKeywords] = useState<string[]>(readingContext?.keywords ?? []);
+  const [newWordInput, setNewWordInput] = useState('');
+
+  // Dynamic AI mission & post-session feedback
+  const [customTopic, setCustomTopic] = useState('');
+  const [mission, setMission] = useState<TeacherMission>(() =>
+    getFallbackMission(initialScenario, readingContext?.title ?? null, 0)
+  );
+  const [missionSeed, setMissionSeed] = useState(1);
+  const [preparingMission, setPreparingMission] = useState(false);
+  const [feedback, setFeedback] = useState<TeacherFeedback | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [savedPhrases, setSavedPhrases] = useState<Record<string, boolean>>({});
 
   const sessionRef = useRef<GeminiLiveSession | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -154,6 +175,7 @@ export function TeacherClient({
   const subtitleIdRef = useRef(1);
   const userDraftRef = useRef('');
   const teacherDraftRef = useRef('');
+  const subtitlesRef = useRef<SubtitleLine[]>([]);
   const keywordsRef = useRef<string[]>(keywords);
   const maxSecondsRef = useRef<number>(MAX_TEACHER_SESSION_SECONDS);
   const subtitlesEndRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +191,10 @@ export function TeacherClient({
   useEffect(() => {
     keywordsRef.current = keywords;
   }, [keywords]);
+
+  useEffect(() => {
+    subtitlesRef.current = subtitles;
+  }, [subtitles]);
 
   useEffect(() => {
     maxSecondsRef.current = maxSeconds;
@@ -207,32 +233,145 @@ export function TeacherClient({
     [setStreakDays]
   );
 
-  const flushDrafts = useCallback(() => {
+  const requestFeedback = useCallback(
+    async (transcriptLines: SubtitleLine[]) => {
+      const userCount = transcriptLines.filter((l) => l.role === 'user').length;
+      if (userCount === 0) return;
+      setFeedbackLoading(true);
+      try {
+        const res = await fetch('/api/teacher/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            transcript: transcriptLines.map((l) => ({ role: l.role, text: l.text })),
+            keywords: keywordsRef.current.slice(0, 8),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { feedback?: TeacherFeedback };
+        if (data.feedback) setFeedback(data.feedback);
+      } catch {
+        // Keep session summary non-blocking on feedback failure
+      } finally {
+        setFeedbackLoading(false);
+      }
+    },
+    []
+  );
+
+  const handlePrepareMission = useCallback(
+    async (opts?: { targetScenario?: TeacherScenario; nextSeed?: number }) => {
+      const targetScenario = opts?.targetScenario ?? scenario;
+      const nextSeed = opts?.nextSeed ?? missionSeed;
+      setPreparingMission(true);
+      setErrorMsg(null);
+      try {
+        const res = await fetch('/api/teacher/prepare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scenario: targetScenario,
+            textId: readingContext?.textId,
+            customTopic: customTopic.trim() || undefined,
+            seed: nextSeed,
+            existingKeywords: keywordsRef.current,
+          }),
+        });
+        const data = (await res.json()) as {
+          mission?: TeacherMission;
+          suggestedKeywords?: string[];
+          error?: string;
+        };
+        if (!res.ok) {
+          setErrorMsg(data.error || 'No se pudo generar la misión.');
+          return;
+        }
+        if (data.mission) setMission(data.mission);
+        if (Array.isArray(data.suggestedKeywords) && data.suggestedKeywords.length > 0) {
+          setKeywords((prev) => {
+            const next = [...prev];
+            for (const word of data.suggestedKeywords!) {
+              if (next.length >= 8) break;
+              if (!next.some((k) => k.toLowerCase() === word.toLowerCase())) {
+                next.push(word);
+              }
+            }
+            return next;
+          });
+        }
+        setMissionSeed(nextSeed + 1);
+      } catch {
+        setErrorMsg('Error de red al preparar la misión.');
+      } finally {
+        setPreparingMission(false);
+      }
+    },
+    [scenario, missionSeed, readingContext, customTopic]
+  );
+
+  const handleAddCustomWord = () => {
+    const trimmed = newWordInput.trim();
+    if (!trimmed) return;
+    setKeywords((prev) => {
+      if (prev.length >= 8 || prev.some((k) => k.toLowerCase() === trimmed.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, trimmed];
+    });
+    setNewWordInput('');
+  };
+
+  const handleRemoveKeyword = (target: string) => {
+    setKeywords((prev) => prev.filter((k) => k !== target));
+  };
+
+  const handleSavePhraseToSrs = async (term: string) => {
+    const res = await fetch('/api/vocabulary/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        term,
+        languageId: activeLanguage.languageId,
+        status: 'learning',
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { dueCount?: number };
+      setSavedPhrases((prev) => ({ ...prev, [term]: true }));
+      if (typeof data.dueCount === 'number') setDueCount(data.dueCount);
+    }
+  };
+
+  const flushDrafts = useCallback((): SubtitleLine[] => {
     const userText = userDraftRef.current.trim();
     const teacherText = teacherDraftRef.current.trim();
+    let merged = subtitlesRef.current;
     if (userText || teacherText) {
-      setSubtitles((prev) => {
-        const next = [...prev];
-        if (userText) {
-          next.push({ id: subtitleIdRef.current++, role: 'user', text: userText });
-        }
-        if (teacherText) {
-          next.push({ id: subtitleIdRef.current++, role: 'teacher', text: teacherText });
-        }
-        return next;
-      });
+      const next = [...subtitlesRef.current];
+      if (userText) {
+        next.push({ id: subtitleIdRef.current++, role: 'user', text: userText });
+      }
+      if (teacherText) {
+        next.push({ id: subtitleIdRef.current++, role: 'teacher', text: teacherText });
+      }
+      merged = next;
+      subtitlesRef.current = next;
+      setSubtitles(next);
     }
     userDraftRef.current = '';
     teacherDraftRef.current = '';
     setLiveUser('');
     setLiveTeacher('');
+    return merged;
   }, []);
 
   const scanKeywords = useCallback((text: string) => {
-    const lower = text.toLowerCase();
+    const normalized = normalizeWordForMatch(text);
+    if (!normalized) return;
     const found: string[] = [];
     for (const keyword of keywordsRef.current) {
-      if (keyword && lower.includes(keyword.toLowerCase())) found.push(keyword);
+      const needle = normalizeWordForMatch(keyword);
+      if (needle && normalized.includes(needle)) found.push(keyword);
     }
     if (found.length > 0) {
       setUsedKeywords((prev) => {
@@ -249,7 +388,7 @@ export function TeacherClient({
       sessionRef.current = null;
       const startedAt = startedAtRef.current;
       startedAtRef.current = null;
-      flushDrafts();
+      const finalTranscript = flushDrafts();
       setMuted(false);
       setStatus('ended');
       if (
@@ -267,8 +406,9 @@ export function TeacherClient({
         const seconds = Math.round((Date.now() - startedAt) / 1000);
         recordMinutes(seconds);
       }
+      void requestFeedback(finalTranscript);
     },
-    [flushDrafts, recordMinutes, stopTimer]
+    [flushDrafts, recordMinutes, requestFeedback, stopTimer]
   );
 
   const handleEndSession = useCallback(() => {
@@ -277,7 +417,7 @@ export function TeacherClient({
     stopTimer();
     const startedAt = startedAtRef.current;
     startedAtRef.current = null;
-    flushDrafts();
+    const finalTranscript = flushDrafts();
     setMuted(false);
     try {
       session?.close();
@@ -288,7 +428,8 @@ export function TeacherClient({
     if (startedAt) {
       recordMinutes(Math.round((Date.now() - startedAt) / 1000));
     }
-  }, [flushDrafts, recordMinutes, stopTimer]);
+    void requestFeedback(finalTranscript);
+  }, [flushDrafts, recordMinutes, requestFeedback, stopTimer]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -309,9 +450,12 @@ export function TeacherClient({
     setErrorMsg(null);
     setTokenBusy(true);
     setSubtitles([]);
+    subtitlesRef.current = [];
     setLiveUser('');
     setLiveTeacher('');
     setUsedKeywords([]);
+    setFeedback(null);
+    setSavedPhrases({});
     userDraftRef.current = '';
     teacherDraftRef.current = '';
     setElapsedSeconds(0);
@@ -323,6 +467,8 @@ export function TeacherClient({
         body: JSON.stringify({
           scenario,
           voice,
+          mission,
+          ...(keywords.length > 0 ? { keywords } : {}),
           ...(readingContext?.textId ? { textId: readingContext.textId } : {}),
         }),
       });
@@ -337,7 +483,7 @@ export function TeacherClient({
         setActiveLanguageName(data.language.name);
         setActiveLanguageNativeName(data.language.nativeName);
       }
-      if (Array.isArray(data.keywords)) {
+      if (Array.isArray(data.keywords) && keywords.length === 0) {
         setKeywords(data.keywords);
         keywordsRef.current = data.keywords;
       }
@@ -357,11 +503,11 @@ export function TeacherClient({
           onInputTranscript: (text) => {
             userDraftRef.current += text;
             setLiveUser(userDraftRef.current);
+            scanKeywords(userDraftRef.current);
           },
           onOutputTranscript: (text) => {
             teacherDraftRef.current += text;
             setLiveTeacher(teacherDraftRef.current);
-            scanKeywords(teacherDraftRef.current);
           },
           onTurnComplete: () => {
             flushDrafts();
@@ -414,18 +560,25 @@ export function TeacherClient({
     setMuted(next);
   };
 
+  const handleQuickAction = (key: TeacherQuickActionKey) => {
+    if (!sessionRef.current) return;
+    sessionRef.current.sendText(TEACHER_QUICK_ACTIONS[key].prompt);
+  };
+
   const handleSendText = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = textInput.trim();
     if (!trimmed || !sessionRef.current) return;
     const sent = sessionRef.current.sendText(trimmed);
     if (!sent) return;
-    // Flush any live audio transcript before adding the typed turn
     flushDrafts();
-    setSubtitles((prev) => [
-      ...prev,
-      { id: subtitleIdRef.current++, role: 'user', text: trimmed },
-    ]);
+    const next = [
+      ...subtitlesRef.current,
+      { id: subtitleIdRef.current++, role: 'user' as const, text: trimmed },
+    ];
+    subtitlesRef.current = next;
+    setSubtitles(next);
+    scanKeywords(trimmed);
     setTextInput('');
   };
 
@@ -538,7 +691,7 @@ export function TeacherClient({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label
                   htmlFor="teacher-scenario"
@@ -550,7 +703,11 @@ export function TeacherClient({
                   id="teacher-scenario"
                   value={scenario}
                   disabled={isActive || tokenBusy}
-                  onChange={(e) => setScenario(e.target.value as TeacherScenario)}
+                  onChange={(e) => {
+                    const next = e.target.value as TeacherScenario;
+                    setScenario(next);
+                    void handlePrepareMission({ targetScenario: next, nextSeed: missionSeed });
+                  }}
                   className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] disabled:opacity-60"
                 >
                   {TEACHER_SCENARIOS.map((item) => (
@@ -580,6 +737,23 @@ export function TeacherClient({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="teacher-topic"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                >
+                  Tema opcional
+                </label>
+                <input
+                  id="teacher-topic"
+                  type="text"
+                  value={customTopic}
+                  disabled={isActive || tokenBusy}
+                  onChange={(e) => setCustomTopic(e.target.value)}
+                  placeholder="Ej. farmacia, hotel…"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] disabled:opacity-60"
+                />
               </div>
             </div>
 
@@ -631,9 +805,168 @@ export function TeacherClient({
                 <span>Finalizar sesión</span>
               </button>
             </div>
+
+            {isActive && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-default)]">
+                <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">
+                  Ayuda en vivo:
+                </span>
+                {(Object.keys(TEACHER_QUICK_ACTIONS) as TeacherQuickActionKey[]).map(
+                  (key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleQuickAction(key)}
+                      className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-xs font-medium text-[var(--text-primary)] transition-colors"
+                    >
+                      {TEACHER_QUICK_ACTIONS[key].label}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>
+
+      {/* Dynamic AI Mission */}
+      <section
+        aria-label="Misión dinámica del Teacher"
+        className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)] space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Misión actual: {mission.title}
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">{mission.summary}</p>
+          </div>
+          <button
+            type="button"
+            disabled={preparingMission || isActive}
+            onClick={() => void handlePrepareMission()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-default)] hover:border-[#F97316] text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+          >
+            {preparingMission ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>Generar otra misión</span>
+          </button>
+        </div>
+        <ol className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+          {mission.steps.map((step, idx) => (
+            <li
+              key={idx}
+              className="px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)] leading-relaxed"
+            >
+              <span className="font-semibold text-[var(--accent-text)] mr-1">
+                {idx + 1}.
+              </span>
+              {step}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Post-session AI Feedback */}
+      {(feedbackLoading || feedback) && (
+        <section
+          aria-label="Feedback de IA de la sesión"
+          className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Feedback de IA al finalizar
+            </h2>
+            {feedback && (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {feedback.source === 'gemini' ? 'Generado con Google AI Studio' : 'Resumen base'}
+              </span>
+            )}
+          </div>
+
+          {feedbackLoading ? (
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] py-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#F97316]" aria-hidden="true" />
+              <span>Analizando tu conversación…</span>
+            </div>
+          ) : (
+            feedback && (
+              <div className="space-y-4">
+                <p className="text-xs text-[var(--text-primary)] bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] rounded-lg px-3.5 py-2.5">
+                  {feedback.encouragement}
+                </p>
+
+                {feedback.errors.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
+                      Correcciones clave
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {feedback.errors.map((err, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs space-y-1"
+                        >
+                          <p className="text-[var(--text-muted)]">
+                            Dijiste: <span className="line-through">{err.said}</span>
+                          </p>
+                          <p className="font-semibold text-[var(--text-primary)]">
+                            Mejor di: {err.better}
+                          </p>
+                          <p className="text-[var(--text-secondary)]">{err.explanation}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {feedback.usefulPhrases.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
+                      Frases recomendadas para SRS
+                    </h3>
+                    <div className="space-y-2">
+                      {feedback.usefulPhrases.map((phrase) => {
+                        const saved = savedPhrases[phrase.term];
+                        return (
+                          <div
+                            key={phrase.term}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {phrase.term}
+                              </span>
+                              <span className="text-[var(--text-muted)] ml-2">
+                                — {phrase.translation}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={saved}
+                              onClick={() => void handleSavePhraseToSrs(phrase.term)}
+                              className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                                saved
+                                  ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                                  : 'bg-[#F97316] hover:bg-[#EA580C] text-white'
+                              }`}
+                            >
+                              {saved ? 'Añadida a SRS' : 'Añadir a Repaso SRS'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+        </section>
+      )}
 
       {/* Subtitles + Keywords */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
@@ -648,7 +981,10 @@ export function TeacherClient({
             {subtitles.length > 0 && (
               <button
                 type="button"
-                onClick={() => setSubtitles([])}
+                onClick={() => {
+                  subtitlesRef.current = [];
+                  setSubtitles([]);
+                }}
                 className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 Limpiar
@@ -732,14 +1068,57 @@ export function TeacherClient({
           aria-label="Palabras prioritarias de la sesión"
           className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)] space-y-3"
         >
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Palabras prioritarias
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              El Teacher intentará usarlas durante la conversación.
-            </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Palabras objetivo ({usedKeywords.length}/{keywordChips.length})
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Confirma o añade las palabras a practicar antes de iniciar.
+              </p>
+            </div>
+            {!isActive && (
+              <button
+                type="button"
+                disabled={preparingMission}
+                onClick={() => void handlePrepareMission()}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-text)] hover:underline shrink-0"
+              >
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                <span>Sugerir</span>
+              </button>
+            )}
           </div>
+
+          {!isActive && (
+            <div className="flex gap-1.5">
+              <label htmlFor="teacher-add-keyword" className="sr-only">
+                Añadir palabra objetivo
+              </label>
+              <input
+                id="teacher-add-keyword"
+                type="text"
+                value={newWordInput}
+                onChange={(e) => setNewWordInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomWord();
+                  }
+                }}
+                placeholder="Añadir palabra…"
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomWord}
+                aria-label="Añadir palabra objetivo"
+                className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {keywordChips.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
@@ -750,30 +1129,49 @@ export function TeacherClient({
                 return (
                   <span
                     key={keyword}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs transition-colors ${
+                    className={`inline-flex items-center gap-1 pl-2 ${
+                      isActive ? 'pr-2' : 'pr-1'
+                    } py-1 rounded-lg border text-xs transition-colors ${
                       used
                         ? 'bg-[#F97316] border-[#F97316] text-white font-medium'
                         : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    {keyword}
+                    {used && <Check className="w-3 h-3" aria-hidden="true" />}
+                    <span>{keyword}</span>
+                    {!isActive && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveKeyword(keyword)}
+                        aria-label={`Quitar ${keyword}`}
+                        className="p-0.5 rounded hover:bg-[var(--bg-canvas)] opacity-70 hover:opacity-100"
+                      >
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
                   </span>
                 );
               })}
             </div>
           ) : (
             <p className="text-xs text-[var(--text-muted)]">
-              Abre una lectura y pulsa «Practicar con Teacher», o marca palabras como
-              «Aprendiendo» para practicarlas aquí.
+              Añade tus propias palabras o pulsa «Sugerir» para que Google AI Studio proponga algunas.
             </p>
           )}
 
           <div className="pt-2 border-t border-[var(--border-default)] text-xs text-[var(--text-muted)] space-y-1">
             <p>
-              Idioma objetivo: <span className="text-[var(--text-secondary)]">{languageCode.toUpperCase()}</span>
+              Corrección: <span className="text-[var(--text-secondary)]">Inmediata</span>
             </p>
             <p>
-              Idioma nativo de apoyo: <span className="text-[var(--text-secondary)]">{nativeLanguageCode.toUpperCase()}</span>
+              Idioma objetivo:{' '}
+              <span className="text-[var(--text-secondary)]">{languageCode.toUpperCase()}</span>
+            </p>
+            <p>
+              Idioma nativo de apoyo:{' '}
+              <span className="text-[var(--text-secondary)]">
+                {nativeLanguageCode.toUpperCase()}
+              </span>
             </p>
             <p className="text-[11px]">
               Sesión de voz con Gemini Live. En el nivel gratuito la sesión continua dura

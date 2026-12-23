@@ -200,6 +200,35 @@
     color: var(--word-known-text);
   }
 
+  .word-mastery-1 {
+    background-color: var(--word-new-bg);
+    color: var(--word-new-text);
+    border-bottom: 1.5px solid var(--word-new-border);
+  }
+
+  .word-mastery-2 {
+    background-color: var(--accent-soft-bg);
+    color: var(--accent-text);
+    border-bottom: 1.5px solid var(--accent-soft-border);
+  }
+
+  .word-mastery-3 {
+    background-color: var(--word-learning-bg);
+    color: var(--word-learning-text);
+    border-bottom: 1.5px solid var(--accent-chart-muted);
+  }
+
+  .word-mastery-4 {
+    background-color: var(--accent-soft-bg);
+    color: var(--accent-text);
+    border-bottom: 1.5px dotted var(--accent-soft-border);
+  }
+
+  .word-mastery-5 {
+    background-color: transparent;
+    color: var(--word-known-text);
+  }
+
   .word-selected {
     outline: 2px solid var(--word-selected-outline);
     outline-offset: 1px;

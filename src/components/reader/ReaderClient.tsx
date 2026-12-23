@@ -18,6 +18,7 @@ import {
   RotateCw,
   Sparkles,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
 import {
@@ -25,6 +26,13 @@ import {
   getVoicesForLanguage,
   resolveVoiceForLanguage,
 } from '@/lib/edgeVoices';
+import {
+  MASTERY_LEVELS,
+  MASTERY_META,
+  deriveMasteryLevel,
+  masteryLevelToStatus,
+  type MasteryLevel,
+} from '@/lib/mastery';
 import {
   extractSentenceContext,
   isNoSpaceLanguage,
@@ -101,6 +109,41 @@ export function ReaderClient({
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [statusSaving, setStatusSaving] = useState(false);
+
+  // Floating 1–5 mastery menu & local nuance map synced with canonical status
+  const masteryStorageKey = `vocaverso:mastery:${text.language_id}`;
+  const [masteryOverrides, setMasteryOverrides] = useState<Record<string, MasteryLevel>>({});
+  const [floatingMenu, setFloatingMenu] = useState<{
+    normalizedTerm: string;
+    displayTerm: string;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(masteryStorageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Record<string, MasteryLevel>;
+        if (parsed && typeof parsed === 'object') {
+          setMasteryOverrides(parsed);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [masteryStorageKey]);
+
+  const getWordMasteryLevel = useCallback(
+    (normalized: string, fallbackStatus: VocabStatus = 'new'): MasteryLevel => {
+      const override = masteryOverrides[normalized];
+      if (override && override >= 1 && override <= 5) return override;
+      return deriveMasteryLevel({ status: fallbackStatus });
+    },
+    [masteryOverrides]
+  );
 
   // Phrase selection support
   const [selectedPhrase, setSelectedPhrase] = useState<{
@@ -284,31 +327,64 @@ export function ReaderClient({
     [text.languageCode, text.language_id, vocabMap]
   );
 
-  const handleStatusChange = useCallback(
-    async (nextStatus: VocabStatus) => {
-      if (!selectedEntry || statusSaving) return;
+  const handleMasteryChange = useCallback(
+    async (
+      level: MasteryLevel,
+      target?: { normalizedTerm: string; displayTerm: string }
+    ) => {
+      if (statusSaving) return;
+      const normalized = target?.normalizedTerm ?? selectedEntry?.normalizedTerm;
+      const displayTerm = target?.displayTerm ?? selectedEntry?.displayTerm;
+      if (!normalized || !displayTerm) return;
+
+      const existing =
+        vocabMap[normalized] ??
+        (selectedEntry?.normalizedTerm === normalized ? selectedEntry : undefined);
+      const nextStatus: VocabStatus = masteryLevelToStatus(level);
       setStatusSaving(true);
       try {
         const res = await fetch('/api/vocabulary/status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            vocabularyTermId: selectedEntry.vocabularyTermId,
-            term: selectedEntry.displayTerm,
+            vocabularyTermId: existing?.vocabularyTermId,
+            term: displayTerm,
             languageId: text.language_id,
             status: nextStatus,
+            masteryLevel: level,
           }),
         });
         const data = await res.json();
         if (!res.ok) return;
 
+        setMasteryOverrides((prev) => {
+          const next = { ...prev, [normalized]: level };
+          try {
+            window.localStorage.setItem(masteryStorageKey, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
+
         const updated: VocabMapEntry = {
-          ...selectedEntry,
-          userVocabularyId: data.userVocabulary?.id ?? selectedEntry.userVocabularyId,
+          userVocabularyId: data.userVocabulary?.id ?? existing?.userVocabularyId ?? '',
+          vocabularyTermId: data.term?.id ?? existing?.vocabularyTermId ?? '',
+          normalizedTerm: normalized,
+          displayTerm: existing?.displayTerm ?? data.term?.display_term ?? displayTerm,
           status: nextStatus,
+          customNote: existing?.customNote ?? data.userVocabulary?.custom_note ?? null,
+          translation: existing?.translation ?? data.term?.cached_translation ?? '',
+          phonetic: existing?.phonetic ?? data.term?.phonetic ?? null,
+          partOfSpeech: existing?.partOfSpeech ?? data.term?.part_of_speech ?? null,
+          explanation: existing?.explanation ?? data.term?.cached_explanation ?? null,
+          example: existing?.example ?? data.term?.cached_example ?? null,
+          source: existing?.source ?? data.term?.source ?? 'manual',
         };
-        setSelectedEntry(updated);
-        setVocabMap((prev) => ({ ...prev, [updated.normalizedTerm]: updated }));
+        setVocabMap((prev) => ({ ...prev, [normalized]: updated }));
+        if (selectedNormalized === normalized || selectedEntry?.normalizedTerm === normalized) {
+          setSelectedEntry(updated);
+        }
         if (typeof data.dueCount === 'number') {
           setDueCount(data.dueCount);
         }
@@ -316,12 +392,24 @@ export function ReaderClient({
         setStatusSaving(false);
       }
     },
-    [selectedEntry, statusSaving, text.language_id, setDueCount]
+    [
+      statusSaving,
+      selectedEntry,
+      selectedNormalized,
+      vocabMap,
+      text.language_id,
+      masteryStorageKey,
+      setDueCount,
+    ]
   );
 
-  // Keyboard shortcuts 1 = Nueva, 2 = Aprendiendo, 3 = Conocida
+  // Keyboard shortcuts: 1-5 for mastery level, Escape to close floating menu
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && floatingMenu) {
+        setFloatingMenu(null);
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -332,14 +420,23 @@ export function ReaderClient({
       ) {
         return;
       }
-      if (!selectedEntry) return;
-      if (event.key === '1') void handleStatusChange('new');
-      if (event.key === '2') void handleStatusChange('learning');
-      if (event.key === '3') void handleStatusChange('known');
+      if (!selectedEntry && !floatingMenu) return;
+      if (['1', '2', '3', '4', '5'].includes(event.key)) {
+        const level = Number(event.key) as MasteryLevel;
+        void handleMasteryChange(
+          level,
+          floatingMenu
+            ? {
+                normalizedTerm: floatingMenu.normalizedTerm,
+                displayTerm: floatingMenu.displayTerm,
+              }
+            : undefined
+        );
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedEntry, handleStatusChange]);
+  }, [selectedEntry, floatingMenu, handleMasteryChange]);
 
   const handleSaveManualEdit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -762,20 +859,20 @@ export function ReaderClient({
         className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl px-4 py-3 shadow-[var(--shadow-card)] space-y-2.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-muted)]">
-            <span className="font-medium text-[var(--text-secondary)]">Palabras clave</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-[var(--word-new-bg)] border border-[var(--word-new-border)]" />
-              Nueva (1)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-[var(--word-learning-bg)]" />
-              Aprendiendo (2)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-transparent border border-[var(--border-default)]" />
-              Conocida (3)
-            </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-muted)]">
+            <span className="font-medium text-[var(--text-secondary)]">Dominio (1–5)</span>
+            {MASTERY_LEVELS.map((lvl) => (
+              <span key={lvl} className="inline-flex items-center gap-1 text-[11px]">
+                <span
+                  className={`w-2.5 h-2.5 rounded-sm word-mastery-${lvl} ${
+                    lvl === 5 ? 'border border-[var(--border-default)]' : ''
+                  }`}
+                />
+                <span>
+                  {lvl} {MASTERY_META[lvl].shortLabel}
+                </span>
+              </span>
+            ))}
           </div>
 
           <Link
@@ -829,8 +926,72 @@ export function ReaderClient({
           onMouseUp={handleMouseUpPhrase}
           dir={text.isRtl ? 'rtl' : 'ltr'}
           lang={text.languageCode}
-          className="lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 md:p-8 shadow-[var(--shadow-card)]"
+          className="relative lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 md:p-8 shadow-[var(--shadow-card)]"
         >
+          {/* Floating compact 1–5 Mastery Menu */}
+          {floatingMenu && (() => {
+            const fmStatus: VocabStatus = vocabMap[floatingMenu.normalizedTerm]?.status ?? 'new';
+            const fmLevel = getWordMasteryLevel(floatingMenu.normalizedTerm, fmStatus);
+            return (
+              <div
+                dir="ltr"
+                role="menu"
+                aria-label={`Nivel de dominio para ${floatingMenu.displayTerm}`}
+                style={{
+                  top: `${Math.max(8, floatingMenu.top)}px`,
+                  left: `${Math.max(8, floatingMenu.left)}px`,
+                }}
+                className="absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-2.5 py-2 space-y-1.5 w-max max-w-[260px]"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
+                    {floatingMenu.displayTerm} · {fmLevel}/5
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFloatingMenu(null)}
+                    aria-label="Cerrar menú de dominio"
+                    className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1">
+                  {MASTERY_LEVELS.map((lvl) => {
+                    const active = fmLevel === lvl;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        disabled={statusSaving}
+                        title={MASTERY_META[lvl].label}
+                        aria-label={`Nivel ${lvl}: ${MASTERY_META[lvl].label}`}
+                        onClick={() =>
+                          void handleMasteryChange(lvl, {
+                            normalizedTerm: floatingMenu.normalizedTerm,
+                            displayTerm: floatingMenu.displayTerm,
+                          })
+                        }
+                        className={`w-7 h-7 rounded-md text-xs font-semibold border transition-colors ${
+                          active
+                            ? 'bg-[#F97316] border-[#F97316] text-white'
+                            : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)] hover:border-[#F97316]/60'
+                        }`}
+                      >
+                        {lvl}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  {MASTERY_META[fmLevel].label} (teclas 1–5)
+                </p>
+              </div>
+            );
+          })()}
+
           <div
             className="font-reader leading-9 text-[var(--text-primary)] space-y-5"
             style={{ fontSize: `${fontSize}px` }}
@@ -843,33 +1004,46 @@ export function ReaderClient({
                   }
                   const entry = vocabMap[tok.normalized];
                   const status: VocabStatus = entry?.status ?? 'new';
+                  const masteryLevel = getWordMasteryLevel(tok.normalized, status);
                   const isSelected = selectedNormalized === tok.normalized;
-                  const isHighPriority = prioritize && highPrioritySet.has(tok.normalized);
+                  const isHighPriority =
+                    prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
+
+                  const openWordMenu = (el: HTMLElement) => {
+                    const articleRect = articleRef.current?.getBoundingClientRect();
+                    const wordRect = el.getBoundingClientRect();
+                    if (articleRect) {
+                      const rawLeft = wordRect.left - articleRect.left;
+                      const maxLeft = Math.max(8, articleRect.width - 250);
+                      setFloatingMenu({
+                        normalizedTerm: tok.normalized,
+                        displayTerm: tok.text,
+                        top: Math.max(78, wordRect.top - articleRect.top),
+                        left: Math.min(Math.max(8, rawLeft), maxLeft),
+                      });
+                    }
+                    void handleLookup(
+                      tok.text,
+                      extractSentenceContext(para.raw, tok.text)
+                    );
+                  };
 
                   return (
                     <span
                       key={tok.index}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${tok.text}, ${STATUS_LABELS[status]}${
+                      aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})${
                         isHighPriority ? ', prioridad alta' : ''
                       }`}
-                      onClick={() =>
-                        handleLookup(
-                          tok.text,
-                          extractSentenceContext(para.raw, tok.text)
-                        )
-                      }
+                      onClick={(e) => openWordMenu(e.currentTarget)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          void handleLookup(
-                            tok.text,
-                            extractSentenceContext(para.raw, tok.text)
-                          );
+                          openWordMenu(e.currentTarget);
                         }
                       }}
-                      className={`word-chip word-${status} ${
+                      className={`word-chip word-${status} word-mastery-${masteryLevel} ${
                         isCjk ? 'word-chip-cjk' : ''
                       } ${isHighPriority ? 'word-priority-high' : ''} ${
                         isSelected ? 'word-selected' : ''
@@ -885,8 +1059,9 @@ export function ReaderClient({
 
           <div
             dir="ltr"
-            className="mt-8 pt-4 border-t border-[var(--border-default)] flex items-center justify-end gap-3 text-xs text-[var(--text-muted)]"
+            className="mt-8 pt-4 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]"
           >
+            <span>Toca una palabra para elegir su dominio (1–5) y ver su traducción</span>
             <span>Tip: selecciona 2+ palabras para traducir una frase</span>
           </div>
         </article>
@@ -947,10 +1122,14 @@ export function ReaderClient({
               {editingManual ? (
                 <form onSubmit={handleSaveManualEdit} className="space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    <label
+                      htmlFor="drawer-manual-translation"
+                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                    >
                       Traducción personalizada
                     </label>
                     <input
+                      id="drawer-manual-translation"
                       type="text"
                       value={manualTranslation}
                       onChange={(e) => setManualTranslation(e.target.value)}
@@ -958,10 +1137,14 @@ export function ReaderClient({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    <label
+                      htmlFor="drawer-custom-note"
+                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+                    >
                       Nota personal (aparece en SRS)
                     </label>
                     <textarea
+                      id="drawer-custom-note"
                       rows={3}
                       value={customNote}
                       onChange={(e) => setCustomNote(e.target.value)}
@@ -1046,40 +1229,51 @@ export function ReaderClient({
                 </>
               )}
 
-              <div className="pt-2 border-t border-[var(--border-default)]">
-                <p className="text-xs text-[var(--text-muted)] font-medium mb-2">
-                  Estado de la palabra (atajos 1, 2, 3)
-                </p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['new', 'learning', 'known'] as VocabStatus[]).map((st, idx) => {
-                    const active = selectedEntry.status === st;
-                    const label =
-                      st === 'new'
-                        ? 'Nueva'
-                        : st === 'learning'
-                          ? 'Aprendiendo'
-                          : 'Conocida';
-                    const activeClass =
-                      st === 'learning'
-                        ? 'bg-[#F97316] border-[#F97316] text-white'
-                        : 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-card)]';
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        disabled={statusSaving}
-                        onClick={() => handleStatusChange(st)}
-                        className={`px-2 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                          active
-                            ? activeClass
-                            : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                        }`}
-                      >
-                        {idx + 1}. {label}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="pt-2 border-t border-[var(--border-default)] space-y-2">
+                {(() => {
+                  const currentLevel = getWordMasteryLevel(
+                    selectedEntry.normalizedTerm,
+                    selectedEntry.status
+                  );
+                  return (
+                    <>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[var(--text-muted)] font-medium">
+                          Nivel de dominio (atajos 1–5)
+                        </span>
+                        <span className="font-semibold text-[var(--accent-text)] tabular-nums">
+                          {currentLevel}/5
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {MASTERY_LEVELS.map((lvl) => {
+                          const active = currentLevel === lvl;
+                          return (
+                            <button
+                              key={lvl}
+                              type="button"
+                              disabled={statusSaving}
+                              title={MASTERY_META[lvl].label}
+                              aria-label={`Nivel ${lvl}: ${MASTERY_META[lvl].label}`}
+                              aria-pressed={active}
+                              onClick={() => void handleMasteryChange(lvl)}
+                              className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                                active
+                                  ? 'bg-[#F97316] border-[#F97316] text-white'
+                                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                              }`}
+                            >
+                              {lvl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {MASTERY_META[currentLevel].label} — {MASTERY_META[currentLevel].description}
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
             </>
           ) : (
@@ -1088,7 +1282,7 @@ export function ReaderClient({
                 Haz clic en cualquier palabra
               </p>
               <p className="text-xs text-[var(--text-muted)]">
-                Verás su traducción, fonética, pronunciación y podrás añadirla al repaso SRS.
+                Verás su traducción, fonética, pronunciación y podrás ajustar su dominio del 1 al 5.
               </p>
             </div>
           )}
