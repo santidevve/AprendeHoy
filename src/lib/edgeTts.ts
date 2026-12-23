@@ -87,6 +87,30 @@ async function synthesizeChunk(tts: MsEdgeTTS, chunk: string): Promise<Buffer> {
   });
 }
 
+const TTS_CHUNK_ATTEMPTS = 3;
+const TTS_CONCURRENT_CHUNKS = 3;
+
+async function synthesizeChunkWithRetry(
+  tts: MsEdgeTTS,
+  chunk: string,
+  attempts = TTS_CHUNK_ATTEMPTS
+): Promise<Buffer> {
+  // msedge-tts rides an undocumented endpoint: transient drops are common,
+  // so retry with exponential backoff before giving up on a chunk.
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await synthesizeChunk(tts, chunk);
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+      }
+    }
+  }
+  throw lastError;
+}
+
 export interface TtsSynthesisResult {
   buffer: Buffer;
   durationSeconds: number;
@@ -114,13 +138,23 @@ export async function synthesizeToMp3Buffer(
 
   try {
     await tts.setMetadata(chosenVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const mp3Parts: Buffer[] = [];
-    for (const chunk of chunks) {
-      const part = await synthesizeChunk(tts, chunk);
-      if (part.length > 0) {
-        mp3Parts.push(part);
+
+    const results: Buffer[] = new Array<Buffer>(chunks.length);
+    let nextIndex = 0;
+    const worker = async (): Promise<void> => {
+      while (nextIndex < chunks.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await synthesizeChunkWithRetry(tts, chunks[index]);
       }
-    }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(TTS_CONCURRENT_CHUNKS, chunks.length) },
+        () => worker()
+      )
+    );
+    const mp3Parts = results.filter((part) => part && part.length > 0);
 
     const buffer = Buffer.concat(mp3Parts);
     if (buffer.length === 0) {

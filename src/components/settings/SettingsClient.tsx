@@ -38,6 +38,31 @@ const NATIVE_LANGUAGE_OPTIONS = [
   { code: 'it', label: 'Italiano' },
 ];
 
+const TIMEZONE_OPTIONS = [
+  'America/Caracas',
+  'America/Bogota',
+  'America/Lima',
+  'America/Mexico_City',
+  'America/Santiago',
+  'America/Argentina/Buenos_Aires',
+  'America/New_York',
+  'America/Chicago',
+  'America/Los_Angeles',
+  'Europe/Madrid',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Europe/Rome',
+  'Africa/Casablanca',
+  'Asia/Tokyo',
+  'Asia/Shanghai',
+  'Asia/Seoul',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Australia/Sydney',
+  'UTC',
+];
+
 export function SettingsClient({
   initialProfile,
   initialActiveLanguage,
@@ -60,6 +85,9 @@ export function SettingsClient({
   );
   const [preferredTtsVoice, setPreferredTtsVoice] = useState(
     initialProfile.preferred_tts_voice
+  );
+  const [timezone, setTimezone] = useState(
+    initialProfile.timezone || 'America/Caracas'
   );
 
   const [exportScope, setExportScope] = useState<'active' | 'all'>('active');
@@ -98,6 +126,7 @@ export function SettingsClient({
           dailyGoalMinutes: Number(dailyGoalMinutes),
           preferredTtsVoice,
           theme,
+          timezone,
         }),
       });
       const data = await res.json();
@@ -253,6 +282,26 @@ export function SettingsClient({
                   {v.label}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+              Zona horaria (para rachas y meta diaria)
+            </label>
+            <select
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+            >
+              {TIMEZONE_OPTIONS.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+              {!TIMEZONE_OPTIONS.includes(timezone) && (
+                <option value={timezone}>{timezone}</option>
+              )}
             </select>
           </div>
         </div>

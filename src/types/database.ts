@@ -25,6 +25,7 @@ export interface ProfileRow {
   native_language_code: string;
   preferred_tts_voice: string;
   theme: ThemeMode;
+  timezone: string;
   created_at: string;
   updated_at: string;
 }
@@ -111,7 +112,7 @@ export interface DailyStudyLogRow {
   id: string;
   user_id: string;
   language_id: number;
-  studied_on: string; // YYYY-MM-DD (UTC date)
+  studied_on: string; // YYYY-MM-DD (día local del estudiante)
   reading_seconds: number;
   review_seconds: number;
   words_marked_known: number;
@@ -138,13 +139,19 @@ export interface ReviewLogRow {
 export interface ApiUsageLogRow {
   id: string;
   user_id: string;
-  usage_date: string; // YYYY-MM-DD (UTC date)
+  usage_date: string; // YYYY-MM-DD (día local del estudiante)
   translation_lookups: number;
   url_imports: number;
   tts_syntheses: number;
   live_teacher_sessions: number;
   created_at: string;
   updated_at: string;
+}
+
+/** 9b. public.text_terms (términos normalizados por lectura) */
+export interface TextTermRow {
+  text_id: string;
+  normalized_term: string;
 }
 
 /** Canonical PROJECT.md aliases */

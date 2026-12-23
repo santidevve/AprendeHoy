@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     template: '%s · Vocaverso',
   },
   description:
-    'Aprende idiomas leyendo artículos reales, escuchando narración neuronal con MS Edge TTS y consolidando vocabulario con repaso espaciado SM-2, sin IA.',
+    'Aprende idiomas leyendo artículos reales, escuchando narración neuronal con MS Edge TTS y consolidando vocabulario con repaso espaciado SM-2, con Teacher Virtual por voz opcional.',
   applicationName: 'Vocaverso',
   manifest: '/manifest.webmanifest',
   appleWebApp: {

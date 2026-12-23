@@ -20,12 +20,12 @@ import {
   CEFR_LEVELS,
   type CefrLevel,
   type TextSource,
-  type TextWithStats,
+  type TextListItem,
 } from '@/types/domain';
 import type { LanguageRow } from '@/types/database';
 
 interface TextsLibraryClientProps {
-  initialTexts: TextWithStats[];
+  initialTexts: TextListItem[];
   languages: LanguageRow[];
 }
 
@@ -84,7 +84,7 @@ function LanguageSuggestionBanner({
 export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClientProps) {
   const router = useRouter();
   const { activeLanguage } = useAppShell();
-  const [texts, setTexts] = useState<TextWithStats[]>(initialTexts);
+  const [texts, setTexts] = useState<TextListItem[]>(initialTexts);
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
@@ -130,7 +130,11 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
       }
       if (levelFilter !== 'ALL' && t.level !== levelFilter) return false;
       if (sourceFilter !== 'ALL' && t.source !== sourceFilter) return false;
-      if (q && !t.title.toLowerCase().includes(q) && !t.body.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !t.title.toLowerCase().includes(q) &&
+        !(t.body ?? '').toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -145,10 +149,31 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
   const refreshTexts = async () => {
     const res = await fetch('/api/texts?all=1', { cache: 'no-store' });
     if (res.ok) {
-      const data = (await res.json()) as { texts: TextWithStats[] };
+      const data = (await res.json()) as { texts: TextListItem[] };
       setTexts(data.texts);
     }
   };
+
+  // Lists no longer carry full bodies: server-side search covers title AND
+  // body via the API or-filter, so refetch (debounced) while searching.
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      try {
+        const q = search.trim();
+        const url = q
+          ? `/api/texts?all=1&q=${encodeURIComponent(q)}`
+          : '/api/texts?all=1';
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as { texts: TextListItem[] };
+          setTexts(data.texts);
+        }
+      } catch {
+        // Offline or transient failure: keep the current list.
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const runDetection = useCallback(
     async (text: string, htmlLang?: string | null): Promise<DetectedLanguageInfo | null> => {

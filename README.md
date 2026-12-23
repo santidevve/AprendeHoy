@@ -1,6 +1,6 @@
 # Vocaverso (`AprendeHoy`)
 
-**Vocaverso** es una plataforma web minimalista (PWA) para aprender cualquier idioma leyendo textos reales, escuchando narración neuronal gratuita con **MS Edge TTS** y consolidando vocabulario con repetición espaciada **SM-2**, **sin dependencias de modelos de IA (LLM)**.
+**Vocaverso** es una plataforma web minimalista (PWA) para aprender cualquier idioma leyendo textos reales, escuchando narración neuronal gratuita con **MS Edge TTS** y consolidando vocabulario con repetición espaciada **SM-2**. Todo el núcleo (lector, TTS, SRS, estadísticas) funciona sin IA; el **Teacher Virtual** es opcional y usa una clave gratuita de Google AI Studio (Gemini Live) que nunca llega al navegador.
 
 ## Características principales
 
@@ -9,7 +9,9 @@
 - **Lector interactivo (`/texts/[id]`):** segmentación con `Intl.Segmenter` (japonés, chino, tailandés), soporte automático `dir="rtl"` (árabe, hebreo), **Focus Mode**, selección de frases, caché de traducciones gratuitas (**MyMemory** + **Free Dictionary API**) + edición manual de traducción/nota, atajos `1 / 2 / 3` y heartbeat de lectura cada 30s.
 - **Audio neuronal gratuito (`MS Edge TTS`):** generación MP3 cacheada en **Supabase Storage** (`tts-audio`), controles `Play/Pause`, `±10s`, velocidad `0.75x–1.5x`, botón **Reintentar audio** y respaldo `Web Speech API`.
 - **Repaso SRS (`/review`):** tarjetas interactivas SM-2 (`Espacio`, `1–4`) con actualización en vivo del badge del sidebar y exportación a **CSV / Anki (`.tsv`)**.
-- **Modo claro / modo oscuro + PWA:** paleta minimalista naranja y gris (`#F97316` / `#F5F5F4` / `#0F0F11`), `manifest.ts`, `public/sw.js` y página `/offline`.
+- **Modo claro / modo oscuro + PWA:** paleta minimalista naranja y gris (`#F97316` / `#F5F5F4` / `#0F0F11`), `manifest.ts`, `public/sw.js` (caché offline de audio y tarjetas de repaso) y página `/offline`.
+- **Zona horaria por estudiante:** rachas, cuotas diarias y estadísticas usan el día local del usuario (configurable en Ajustes), no UTC.
+- **Landing pública y SEO:** portada en `/` con `robots.ts` y `sitemap.ts`; las rutas privadas quedan fuera de indexación.
 - **Centro de Tutoriales (`/tutoriales`):** hub con buscador y 8 guías detalladas paso a paso.
 
 ## Stack tecnológico
@@ -58,3 +60,4 @@ npm run build      # Compilación de producción
 | [05-edge-tts-y-audio.md](./docs/05-edge-tts-y-audio.md) | Síntesis MP3 con `msedge-tts`, voces por idioma, caché Storage y fallback. |
 | [06-algoritmo-sm2-y-estadisticas.md](./docs/06-algoritmo-sm2-y-estadisticas.md) | Fórmulas SM-2, heartbeat, métricas 7d/30d/90d y exportación CSV/Anki TSV. |
 | [07-despliegue-vercel.md](./docs/07-despliegue-vercel.md) | Guía completa de despliegue mediante **Vercel CLI**, Supabase Auth y PWA. |
+| Migraciones | Aplica `supabase/migrations/0001…0003` en orden: 0003 alinea cuotas, cierra la escritura cliente de `vocabulary_terms`, añade `profiles.timezone`, `text_terms` e índices trigram. |

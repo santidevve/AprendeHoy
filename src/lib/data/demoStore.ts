@@ -181,6 +181,7 @@ function createInitialDemoStore(): DemoStoreState {
     native_language_code: "es",
     preferred_tts_voice: "en-US-AriaNeural",
     theme: "light",
+    timezone: "America/Caracas",
     created_at: createdNinetyDaysAgo,
     updated_at: nowIso,
   };

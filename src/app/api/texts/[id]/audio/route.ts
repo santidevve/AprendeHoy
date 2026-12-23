@@ -27,7 +27,7 @@ const generateAudioSchema = z
   .optional();
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -47,6 +47,33 @@ export async function GET(
     // Demo mode streams MP3 buffer directly; Supabase mode redirects or serves signed URL
     const buffer = await getTextAudioBuffer(auth.user.id, id);
     if (buffer) {
+      // Honor Range requests so seeking (±10s, scrubbing) works in demo mode
+      const rangeHeader = request.headers.get("range");
+      const rangeMatch = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
+      if (rangeMatch && (rangeMatch[1] || rangeMatch[2])) {
+        const size = buffer.byteLength;
+        const start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
+        const rawEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : size - 1;
+        const end = Math.min(rawEnd, size - 1);
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
+          return new NextResponse(null, {
+            status: 416,
+            headers: { "Content-Range": `bytes */${size}` },
+          });
+        }
+        const slice = buffer.subarray(start, end + 1);
+        return new NextResponse(new Uint8Array(slice), {
+          status: 206,
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Content-Length": String(slice.byteLength),
+            "Content-Range": `bytes ${start}-${end}/${size}`,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+          },
+        });
+      }
+
       return new NextResponse(new Uint8Array(buffer), {
         status: 200,
         headers: {
@@ -111,8 +138,6 @@ export async function POST(
       });
     }
 
-    await enforceDailyRateLimit(auth.user.id, 'tts_syntheses');
-
     const { profile } = await getProfileAndActiveLanguage(auth.user.id);
     const requestedVoice =
       parsed?.voice && isValidEdgeVoice(parsed.voice)
@@ -123,6 +148,11 @@ export async function POST(
     await updateText(auth.user.id, id, { audioStatus: 'generating' });
 
     const synthesized = await synthesizeToMp3Buffer(text.body, voice);
+
+    // The daily quota is consumed only after a successful synthesis, so a
+    // failing MS Edge endpoint never burns the learner's daily audio budget.
+    await enforceDailyRateLimit(auth.user.id, 'tts_syntheses');
+
     const saved = await saveTextAudio(
       auth.user.id,
       id,

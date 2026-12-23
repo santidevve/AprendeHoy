@@ -2,7 +2,13 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseAnonKey, getSupabaseUrl, isSupabaseConfigured } from "./env";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/texts", "/review", "/settings"] as const;
+const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/texts",
+  "/review",
+  "/settings",
+  "/teacher",
+] as const;
 
 const PUBLIC_EXACT_OR_PREFIX = [
   "/api",

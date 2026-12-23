@@ -24,11 +24,11 @@ import {
   YAxis,
 } from 'recharts';
 import { useAppShell } from '@/components/AppShellContext';
-import type { DashboardStats, StatsRange, TextWithStats } from '@/types/domain';
+import type { DashboardStats, StatsRange, TextListItem } from '@/types/domain';
 
 interface DashboardClientProps {
   initialStats: DashboardStats;
-  initialRecentText: TextWithStats | null;
+  initialRecentText: TextListItem | null;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -52,7 +52,7 @@ export function DashboardClient({
   const { user, activeLanguage, setDueCount, setStreakDays } = useAppShell();
   const [range, setRange] = useState<StatsRange>(initialStats.range);
   const [stats, setStats] = useState<DashboardStats>(initialStats);
-  const [recentText, setRecentText] = useState<TextWithStats | null>(
+  const [recentText, setRecentText] = useState<TextListItem | null>(
     initialRecentText
   );
   const [loadingRange, setLoadingRange] = useState(false);
@@ -68,7 +68,7 @@ export function DashboardClient({
       if (!res.ok) return;
       const data = (await res.json()) as {
         stats: DashboardStats;
-        recentText: TextWithStats | null;
+        recentText: TextListItem | null;
       };
       setStats(data.stats);
       setRecentText(data.recentText);

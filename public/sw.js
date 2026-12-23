@@ -1,6 +1,7 @@
 const CACHE_VERSION = 'vocaverso-v1';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGES_CACHE = `${CACHE_VERSION}-pages`;
+const AUDIO_CACHE = `${CACHE_VERSION}-audio`;
 
 const PRECACHE_URLS = [
   '/offline',
@@ -41,8 +42,50 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API endpoints or auth callback routes
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) {
+  // Auth callback routes are never cached
+  if (url.pathname.startsWith('/auth/')) {
+    return;
+  }
+
+  // Narrated audio: cache-first so lessons keep playing offline. Range
+  // responses (206) cannot be cached, so only whole 200 responses are stored.
+  if (url.pathname.startsWith('/api/texts/') && url.pathname.endsWith('/audio')) {
+    if (request.headers.has('range')) return;
+    event.respondWith(
+      caches.open(AUDIO_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        const networkPromise = fetch(request)
+          .then((response) => {
+            if (response && response.ok) {
+              cache.put(request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || networkPromise;
+      })
+    );
+    return;
+  }
+
+  // Due review cards: network-first with cached fallback for offline SRS.
+  if (url.pathname === '/api/review') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(PAGES_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) || Response.error())
+    );
+    return;
+  }
+
+  // Any other API endpoint is never cached
+  if (url.pathname.startsWith('/api/')) {
     return;
   }
 

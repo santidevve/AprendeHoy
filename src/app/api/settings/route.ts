@@ -9,6 +9,15 @@ import {
 import { isValidEdgeVoice } from '@/lib/edgeTts';
 import { CEFR_LEVELS, THEME_MODES } from '@/types/domain';
 
+function isValidTimeZone(candidate: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: candidate });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const updateSettingsSchema = z.object({
   name: z.string().trim().min(1, 'El nombre no puede estar vacío.').max(80).optional(),
   nativeLanguageCode: z.string().trim().min(2).max(10).optional(),
@@ -21,6 +30,13 @@ const updateSettingsSchema = z.object({
     .refine((v) => isValidEdgeVoice(v), 'Voz MS Edge TTS no soportada.')
     .optional(),
   theme: z.enum(THEME_MODES).optional(),
+  timezone: z
+    .string()
+    .trim()
+    .min(3)
+    .max(64)
+    .refine((tz) => isValidTimeZone(tz), 'Zona horaria no válida.')
+    .optional(),
 });
 
 export async function GET() {

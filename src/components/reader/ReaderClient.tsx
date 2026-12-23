@@ -892,7 +892,10 @@ export function ReaderClient({
         </article>
 
         {/* Right Panel: WordDrawer */}
-        <aside className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 lg:sticky lg:top-6 shadow-[var(--shadow-card)] space-y-4">
+        <aside
+          aria-live="polite"
+          className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 lg:sticky lg:top-6 shadow-[var(--shadow-card)] space-y-4"
+        >
           {lookupLoading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
               <Loader2 className="w-5 h-5 animate-spin text-[#F97316]" />

@@ -86,6 +86,12 @@ export interface ShellInitialData {
   isDemoMode: boolean;
 }
 
+/**
+ * Lectura de lista sin `body`: los conteos de palabras vienen de `text_terms`
+ * y el cuerpo completo se carga solo en el lector (getTextById).
+ */
+export type TextListItem = Omit<TextWithStats, "body"> & { body?: string };
+
 export interface TextWithStats extends TextRow {
   languageCode: string;
   languageName: string;
@@ -187,7 +193,7 @@ export interface DashboardRawData {
   dailyLogs: DailyStudyLogRow[];
   userVocabulary: UserVocabularyWithTerm[];
   reviewLogs: ReviewLogRow[];
-  recentText: TextWithStats | null;
+  recentText: TextListItem | null;
   streakDays: number;
 }
 
@@ -216,6 +222,7 @@ export interface UpdateSettingsInput {
   dailyGoalMinutes?: number;
   preferredTtsVoice?: string;
   theme?: ThemeMode;
+  timezone?: string;
 }
 
 export interface ListTextsFilter {

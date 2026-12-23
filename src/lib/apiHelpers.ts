@@ -38,5 +38,9 @@ export function handleApiError(error: unknown, fallbackMessage = 'Error interno 
     );
   }
   const message = error instanceof Error ? error.message : fallbackMessage;
+  console.error(
+    '[api] Unhandled error:',
+    error instanceof Error ? error.stack : error
+  );
   return NextResponse.json({ error: message || fallbackMessage }, { status: 500 });
 }
