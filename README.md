@@ -4,11 +4,12 @@
 
 ## Características principales
 
-- **Inicio y estadísticas detalladas (`/dashboard`):** rangos `7d | 30d | 90d`, KPIs, gráficos **Recharts** (minutos reales diarios y palabras acumuladas), tasa de retención SRS y lista *En aprendizaje ahora*.
-- **Biblioteca de lecturas (`/texts`):** importación desde **URL** (`@mozilla/readability` + `linkedom` con protección anti-SSRF), subida de archivos **`.txt` y `.srt` (subtítulos)** y pegado manual por nivel CEFR (`A1`–`C2`).
-- **Lector interactivo (`/texts/[id]`):** segmentación con `Intl.Segmenter` (japonés, chino, tailandés), soporte automático `dir="rtl"` (árabe, hebreo), **Focus Mode**, selección de frases, caché de traducciones gratuitas (**MyMemory** + **Free Dictionary API**) + edición manual de traducción/nota, atajos `1 / 2 / 3` y heartbeat de lectura cada 30s.
+- **Inicio y estadísticas detalladas (`/dashboard`):** rangos `7d | 30d | 90d`, KPIs, gráficos **Recharts** (minutos reales diarios y palabras acumuladas), tasa de retención SRS, lista *En aprendizaje ahora* y tarjeta de apoyo voluntario con **QR de Binance Pay**.
+- **Biblioteca de lecturas (`/texts`):** importación desde **URL** (`@mozilla/readability` + `linkedom` con protección anti-SSRF), subida de archivos **`.txt` y `.srt` (subtítulos)** y pegado manual por nivel CEFR (`A1`–`C2`). Análisis opcional con **Google AI Studio (`gemini-3.5-flash-lite`)** al importar: detección de idioma (sugerencia de 1 clic sin sobrescribir), nivel CEFR estimado, título sugerido, resumen breve en español, palabras clave y limpieza opcional de saltos de línea rotos.
+- **Lector interactivo (`/texts/[id]`):** segmentación con `Intl.Segmenter` (japonés, chino, tailandés), soporte automático `dir="rtl"` (árabe, hebreo), **Focus Mode**, toggle **`Priorizar`** con Top 8 de palabras clave, **menú flotante de dominio `1–5`** sincronizado con el `WordDrawer` (atajos `1–5` y `Escape`), selección de frases, caché de traducciones gratuitas (**MyMemory** + **Free Dictionary API**) + edición manual de traducción/nota, y heartbeat de lectura cada 30s.
+- **Teacher Virtual (`/teacher`):** práctica oral bidireccional en tiempo real con **Gemini Live (`gemini-live-1`)** vía tokens efímeros (la `GEMINI_API_KEY` nunca llega al navegador), **misiones dinámicas de 3 pasos generadas por IA**, palabras objetivo editables antes de iniciar, **corrección inmediata**, checklist en vivo, botones de ayuda (**`Más lento`**, **`Repite`**, **`Pista (ES)`**, **`Pista (simple)`**) y **feedback de IA al finalizar** (errores clave + frases recomendadas con 1 clic a **Repaso SRS**).
 - **Audio neuronal gratuito (`MS Edge TTS`):** generación MP3 cacheada en **Supabase Storage** (`tts-audio`), controles `Play/Pause`, `±10s`, velocidad `0.75x–1.5x`, botón **Reintentar audio** y respaldo `Web Speech API`.
-- **Repaso SRS (`/review`):** tarjetas interactivas SM-2 (`Espacio`, `1–4`) con actualización en vivo del badge del sidebar y exportación a **CSV / Anki (`.tsv`)**.
+- **Repaso SRS (`/review`):** tarjetas interactivas SM-2 (`Espacio`, `1–4`) ordenadas por prioridad o fecha (`sort=priority|due`), actualización en vivo del badge del sidebar y exportación a **CSV / Anki (`.tsv`)**.
 - **Modo claro / modo oscuro + PWA:** paleta minimalista naranja y gris (`#F97316` / `#F5F5F4` / `#0F0F11`), `manifest.ts`, `public/sw.js` (caché offline de audio y tarjetas de repaso) y página `/offline`.
 - **Zona horaria por estudiante:** rachas, cuotas diarias y estadísticas usan el día local del usuario (configurable en Ajustes), no UTC.
 - **Landing pública y SEO:** portada en `/` con `robots.ts` y `sitemap.ts`; las rutas privadas quedan fuera de indexación.
@@ -18,6 +19,7 @@
 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4
 - **Base de datos, Auth y Storage:** Supabase (PostgreSQL + RLS, `@supabase/ssr`, bucket `tts-audio`)
+- **IA gratuita (opcional, solo servidor):** Google AI Studio (`gemini-3.5-flash-lite` para análisis de textos, misiones y feedback; `gemini-live-1` para voz con tokens efímeros)
 - **Audio TTS:** `msedge-tts` (sin API key)
 - **Diccionario / Traducción:** caché PostgreSQL + MyMemory API + Free Dictionary API
 - **Extracción de artículos:** `@mozilla/readability` + `linkedom`
@@ -30,7 +32,7 @@
 # 1. Instalar dependencias
 npm install
 
-# 2. (Opcional) Configurar Supabase — sin .env.local funciona en Modo Demostración
+# 2. (Opcional) Configurar Supabase y Google AI Studio — sin .env.local funciona en Modo Demostración
 cp .env.example .env.local
 
 # 3. Levantar servidor de desarrollo
@@ -59,5 +61,6 @@ npm run build      # Compilación de producción
 | [04-importador-url-y-seguridad.md](./docs/04-importador-url-y-seguridad.md) | Extracción con Readability, protección anti-SSRF y parser `.txt/.srt`. |
 | [05-edge-tts-y-audio.md](./docs/05-edge-tts-y-audio.md) | Síntesis MP3 con `msedge-tts`, voces por idioma, caché Storage y fallback. |
 | [06-algoritmo-sm2-y-estadisticas.md](./docs/06-algoritmo-sm2-y-estadisticas.md) | Fórmulas SM-2, heartbeat, métricas 7d/30d/90d y exportación CSV/Anki TSV. |
-| [07-despliegue-vercel.md](./docs/07-despliegue-vercel.md) | Guía completa de despliegue mediante **Vercel CLI**, Supabase Auth y PWA. |
+| [07-despliegue-vercel.md](./docs/07-despliegue-vercel.md) | Guía completa de despliegue mediante **Vercel CLI**, variables de entorno, Supabase Auth y PWA. |
+| [08-teacher-virtual-e-ia.md](./docs/08-teacher-virtual-e-ia.md) | Teacher Virtual (Gemini Live), misiones dinámicas, feedback post-sesión, análisis IA al importar y dominio `1–5`. |
 | Migraciones | Aplica `supabase/migrations/0001…0003` en orden: 0003 alinea cuotas, cierra la escritura cliente de `vocabulary_terms`, añade `profiles.timezone`, `text_terms` e índices trigram. |

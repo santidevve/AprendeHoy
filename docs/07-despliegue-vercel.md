@@ -2,17 +2,20 @@
 
 ## Requisitos previos
 
-1. Proyecto creado en **Supabase** con la migración [`supabase/migrations/0001_initial_schema.sql`](../supabase/migrations/0001_initial_schema.sql) ejecutada desde **SQL Editor** o `supabase db push`.
+1. Proyecto creado en **Supabase** con las migraciones [`0001`–`0003`](../supabase/migrations/) ejecutadas en orden desde **SQL Editor** o `supabase db push`.
 2. Bucket privado **`tts-audio`** creado en **Supabase → Storage** (si no se creó con la migración).
 3. Cuenta en **Vercel** y **Node.js 20+**.
 
-## Variables de entorno (solo 3 obligatorias, cero API keys de IA)
+## Variables de entorno
 
 | Variable | Obligatoria | Descripción |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Sí | URL de tu proyecto Supabase (`https://xxx.supabase.co`). |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sí | Clave pública `anon` de Supabase. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Sí | Clave privada `service_role` (solo servidor, para Storage `tts-audio`). |
+| `GEMINI_API_KEY` | Opcional | Clave gratuita de **Google AI Studio** (solo servidor). Habilita Teacher Virtual (`gemini-live-1`), misiones/feedback IA y análisis/limpieza de textos al importar (`gemini-3.5-flash-lite`). |
+| `GEMINI_LANG_MODEL` | Opcional | Modelo de texto de Gemini (por defecto `gemini-3.5-flash-lite`). |
+| `GEMINI_LIVE_MODEL` | Opcional | Modelo de voz en vivo de Gemini (por defecto `gemini-live-1`). |
 | `MYMEMORY_EMAIL` | Opcional | Email para ampliar cuota gratuita de MyMemory API de 5.000 a 50.000 chars/día. |
 
 ## Despliegue paso a paso con Vercel CLI
@@ -29,7 +32,8 @@ vercel link
 vercel env add NEXT_PUBLIC_SUPABASE_URL production
 vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY production
 vercel env add SUPABASE_SERVICE_ROLE_KEY production
-vercel env add MYMEMORY_EMAIL production   # opcional
+vercel env add GEMINI_API_KEY production     # opcional (Google AI Studio)
+vercel env add MYMEMORY_EMAIL production     # opcional
 
 # 4. Verificación local antes de publicar
 npm run lint
