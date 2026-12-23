@@ -90,17 +90,18 @@ describe('POST /api/teacher/token', () => {
     expect(invalidVoice.status).toBe(400);
   });
 
-  it('returns a clean 503 in Spanish when GEMINI_API_KEY is missing', async () => {
-    vi.stubEnv('GEMINI_API_KEY', '');
+  it('returns a clean 403 in Spanish when no user API key is configured', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', '');
+    vi.stubEnv('GEMINI_API_KEY', 'server-key-not-for-others');
     const response = await teacherTokenPost(makeRequest({ scenario: 'free', voice: 'Kore' }));
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(403);
     const data = (await response.json()) as { error: string; code: string };
-    expect(data.code).toBe('GEMINI_NOT_CONFIGURED');
-    expect(data.error).toContain('GEMINI_API_KEY');
+    expect(data.code).toBe('USER_API_KEY_REQUIRED');
     expect(data.error).toMatch(/Teacher Virtual/);
   });
 
   it('mints an ephemeral token server-side and never exposes GEMINI_API_KEY', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'super-secret-server-key');
     vi.stubEnv('GEMINI_LIVE_MODEL', 'gemini-live-1');
     const fetchMock = vi.fn().mockResolvedValue(
@@ -169,6 +170,7 @@ describe('POST /api/teacher/token', () => {
   });
 
   it('injects the reading priority words when textId is provided', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'server-key-2');
     vi.stubEnv('GEMINI_LIVE_MODEL', 'gemini-live-1');
     const fetchMock = vi.fn().mockResolvedValue(
@@ -200,6 +202,7 @@ describe('POST /api/teacher/token', () => {
   });
 
   it('returns 404 when textId does not belong to the user', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'server-key-3');
     const response = await teacherTokenPost(
       makeRequest({

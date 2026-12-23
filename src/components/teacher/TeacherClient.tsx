@@ -81,6 +81,7 @@ interface TokenResponse {
   token?: string;
   model?: string;
   error?: string;
+  code?: string;
   keywords?: string[];
   language?: { code: string; name: string; nativeName: string };
   level?: string;
@@ -160,6 +161,7 @@ export function TeacherClient({
   const [tokenBusy, setTokenBusy] = useState(false);
   const [muted, setMuted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [subtitles, setSubtitles] = useState<SubtitleLine[]>([]);
   const [liveUser, setLiveUser] = useState('');
   const [liveTeacher, setLiveTeacher] = useState('');
@@ -591,6 +593,7 @@ export function TeacherClient({
   const handleStartSession = async () => {
     if (tokenBusy || isActive) return;
     setErrorMsg(null);
+    setErrorCode(null);
     setTokenBusy(true);
     setSubtitles([]);
     subtitlesRef.current = [];
@@ -618,6 +621,7 @@ export function TeacherClient({
       const data = (await res.json()) as TokenResponse;
       if (!res.ok || !data.token || !data.model) {
         setErrorMsg(data.error || 'No se pudo iniciar la sesión del Teacher Virtual.');
+        setErrorCode(data.code ?? null);
         setStatus('idle');
         return;
       }
@@ -955,9 +959,18 @@ export function TeacherClient({
         {errorMsg && (
           <div
             role="alert"
-            className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)]"
+            className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)] flex flex-wrap items-center justify-between gap-2"
           >
-            {errorMsg}
+            <span>{errorMsg}</span>
+            {(errorCode === 'USER_API_KEY_REQUIRED' ||
+              errorCode === 'LIVE_REQUIRES_GEMINI_KEY') && (
+              <Link
+                href="/settings"
+                className="shrink-0 font-semibold underline hover:opacity-80"
+              >
+                Configurar API Key →
+              </Link>
+            )}
           </div>
         )}
 

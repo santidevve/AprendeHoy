@@ -5,7 +5,8 @@ import {
   getCurriculumState,
   recordMissionEvaluation,
 } from '@/lib/data/gamification';
-import { generateGeminiJson } from '@/lib/geminiText';
+import { generateAiJson } from '@/lib/geminiText';
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
 import {
   computeMissionRewards,
   getCurriculumMissionById,
@@ -64,13 +65,17 @@ export async function POST(request: Request) {
       '- feedbackSummary: resumen breve y alentador en español (máximo 2 frases)',
     ].join('\n');
 
-    const aiResult = await generateGeminiJson({
-      prompt,
-      schema: aiEvalSchema,
-      temperature: 0.2,
-      maxOutputTokens: 280,
-      timeoutMs: 6_000,
-    });
+    const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+    const aiResult = await generateAiJson(
+      {
+        prompt,
+        schema: aiEvalSchema,
+        temperature: 0.2,
+        maxOutputTokens: 280,
+        timeoutMs: 6_000,
+      },
+      aiConfig
+    );
 
     let criteriaMet: [boolean, boolean, boolean];
     let feedbackSummary: string;

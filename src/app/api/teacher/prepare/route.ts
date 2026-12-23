@@ -6,7 +6,8 @@ import {
   getTextById,
   getVocabularyMapForLanguage,
 } from '@/lib/data/repository';
-import { generateGeminiJson } from '@/lib/geminiText';
+import { generateAiJson } from '@/lib/geminiText';
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
 import { getLanguageInfo } from '@/lib/languageDetector';
 import { selectLearningKeywords } from '@/lib/teacherKeywords';
 import {
@@ -102,13 +103,17 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join('\n');
 
-    const ai = await generateGeminiJson({
-      prompt,
-      schema: geminiPrepareSchema,
-      temperature: 0.9,
-      maxOutputTokens: 512,
-      timeoutMs: 4_500,
-    });
+    const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+    const ai = await generateAiJson(
+      {
+        prompt,
+        schema: geminiPrepareSchema,
+        temperature: 0.9,
+        maxOutputTokens: 512,
+        timeoutMs: 4_500,
+      },
+      aiConfig
+    );
 
     if (!ai.ok) {
       return NextResponse.json({

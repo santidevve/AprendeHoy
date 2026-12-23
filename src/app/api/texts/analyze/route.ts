@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { handleApiError, requireApiUser } from '@/lib/apiHelpers';
 import { getProfileAndActiveLanguage } from '@/lib/data/repository';
-import { generateGeminiJson } from '@/lib/geminiText';
+import { generateAiJson } from '@/lib/geminiText';
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
 import {
   detectLanguageLocal,
   LANGUAGE_INFO,
@@ -74,13 +75,17 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join('\n');
 
-    const ai = await generateGeminiJson({
-      prompt,
-      schema: geminiAnalyzeSchema,
-      temperature: 0.2,
-      maxOutputTokens: canFormat ? 1_800 : 512,
-      timeoutMs: canFormat ? 6_500 : 4_500,
-    });
+    const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+    const ai = await generateAiJson(
+      {
+        prompt,
+        schema: geminiAnalyzeSchema,
+        temperature: 0.2,
+        maxOutputTokens: canFormat ? 1_800 : 512,
+        timeoutMs: canFormat ? 6_500 : 4_500,
+      },
+      aiConfig
+    );
 
     if (!ai.ok) {
       const local = detectLanguageLocal({

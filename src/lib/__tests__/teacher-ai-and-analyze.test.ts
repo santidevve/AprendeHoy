@@ -80,6 +80,7 @@ describe('Teacher AI mission & feedback helpers', () => {
   });
 
   it('POST /api/teacher/prepare returns Gemini mission when API responds validly', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -129,6 +130,7 @@ describe('Teacher AI mission & feedback helpers', () => {
   });
 
   it('POST /api/teacher/feedback returns structured Gemini feedback', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -209,6 +211,7 @@ describe('POST /api/texts/analyze', () => {
   });
 
   it('returns full Gemini analysis including safe formattedText cleanup', async () => {
+    vi.stubEnv('TEACHER_OWNER_EMAILS', 'demo@vocaverso.app');
     vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
     const broken = 'Hello world\nthis is a broken\nline from a subtitle file.';
     const cleaned = 'Hello world this is a broken line from a subtitle file.';

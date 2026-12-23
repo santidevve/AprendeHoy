@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { handleApiError, requireApiUser } from '@/lib/apiHelpers';
 import { getProfileAndActiveLanguage } from '@/lib/data/repository';
-import { generateGeminiJson } from '@/lib/geminiText';
+import { generateAiJson } from '@/lib/geminiText';
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
 import { getLanguageInfo } from '@/lib/languageDetector';
 import type { TeacherFeedback } from '@/lib/teacherPrompt';
 
@@ -83,13 +84,17 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .join('\n');
 
-    const ai = await generateGeminiJson({
-      prompt,
-      schema: geminiFeedbackSchema,
-      temperature: 0.4,
-      maxOutputTokens: 600,
-      timeoutMs: 6_000,
-    });
+    const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+    const ai = await generateAiJson(
+      {
+        prompt,
+        schema: geminiFeedbackSchema,
+        temperature: 0.4,
+        maxOutputTokens: 600,
+        timeoutMs: 6_000,
+      },
+      aiConfig
+    );
 
     if (!ai.ok) {
       return NextResponse.json({ feedback: buildFallbackFeedback() });

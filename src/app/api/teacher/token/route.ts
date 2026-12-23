@@ -23,6 +23,8 @@ import {
 import { selectLearningKeywords } from '@/lib/teacherKeywords';
 import { rankWordsInText } from '@/lib/wordPriority';
 
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
+
 const teacherTokenSchema = z.object({
   scenario: z.enum(TEACHER_SCENARIOS).default('free'),
   voice: z.enum(LIVE_VOICES).optional(),
@@ -49,17 +51,28 @@ export async function POST(request: Request) {
 
     const payload = teacherTokenSchema.parse(await request.json());
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+    if (aiConfig.mode === 'none') {
       return NextResponse.json(
         {
           error:
-            'El Teacher Virtual todavía no está configurado. Añade la variable GEMINI_API_KEY en el servidor (clave gratuita de Google AI Studio) y vuelve a intentarlo.',
-          code: 'GEMINI_NOT_CONFIGURED',
+            'Configura tu propia API key de Google AI Studio (gratuita) en Configuración → Inteligencia Artificial para usar el Teacher Virtual.',
+          code: 'USER_API_KEY_REQUIRED',
         },
-        { status: 503 }
+        { status: 403 }
       );
     }
+    if (aiConfig.mode === 'openai_compatible') {
+      return NextResponse.json(
+        {
+          error:
+            'La conversación de voz en tiempo real (Gemini Live) requiere una API key de Google AI Studio. Tu clave compatible con OpenAI sigue funcionando para misiones, feedback y análisis de textos.',
+          code: 'LIVE_REQUIRES_GEMINI_KEY',
+        },
+        { status: 422 }
+      );
+    }
+    const apiKey = aiConfig.apiKey;
 
     const { profile, activeLanguage } = await getProfileAndActiveLanguage(auth.user.id);
 

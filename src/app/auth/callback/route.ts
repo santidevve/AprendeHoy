@@ -1,10 +1,44 @@
+import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isSupabaseConfigured } from '@/lib/supabase/env';
+import {
+  getSupabaseAnonKey,
+  getSupabaseUrl,
+  isSupabaseConfigured,
+} from '@/lib/supabase/env';
 import { sanitizeNextPath } from '@/lib/supabase/middleware';
-import { createClient } from '@/lib/supabase/server';
 
 const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d+)?$/i;
 const LOOPBACK_HOST_RE = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
+
+export type SafeAuthErrorCode =
+  | 'provider_disabled'
+  | 'expired_link'
+  | 'access_denied'
+  | 'auth_callback_failed';
+
+export function mapAuthCallbackErrorCode(
+  error: string | null,
+  errorDescription: string | null
+): SafeAuthErrorCode {
+  const combined = `${error ?? ''} ${errorDescription ?? ''}`.toLowerCase();
+  if (
+    combined.includes('provider is not enabled') ||
+    combined.includes('unsupported provider')
+  ) {
+    return 'provider_disabled';
+  }
+  if (
+    combined.includes('otp_expired') ||
+    combined.includes('expired') ||
+    combined.includes('link is invalid')
+  ) {
+    return 'expired_link';
+  }
+  if (combined.includes('access_denied')) {
+    return 'access_denied';
+  }
+  return 'auth_callback_failed';
+}
 
 function parseHostFromUrl(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -55,45 +89,88 @@ function buildTrustedHosts(origin: string): Set<string> {
   return hosts;
 }
 
+export function resolveCallbackRedirectUrl(
+  request: NextRequest,
+  safeNext: string
+): URL {
+  const requestUrl = new URL(request.url);
+  const { origin } = requestUrl;
+  const forwardedHost = request.headers.get('x-forwarded-host')?.trim() ?? null;
+  const isLocalEnv = process.env.NODE_ENV === 'development';
+  const isSafeHost = forwardedHost !== null && SAFE_HOST_RE.test(forwardedHost);
+  const trustedHosts = buildTrustedHosts(origin);
+  const normalizedForwardedHost = forwardedHost?.toLowerCase() ?? '';
+  const requestHost = requestUrl.host.toLowerCase();
+  const isSameLocalHttpOrigin =
+    requestUrl.protocol === 'http:' &&
+    (normalizedForwardedHost === requestHost ||
+      LOOPBACK_HOST_RE.test(normalizedForwardedHost));
+
+  if (
+    !isLocalEnv &&
+    isSafeHost &&
+    trustedHosts.has(normalizedForwardedHost) &&
+    !isSameLocalHttpOrigin
+  ) {
+    return new URL(safeNext, `https://${normalizedForwardedHost}`);
+  }
+
+  return new URL(safeNext, origin);
+}
+
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const { searchParams, origin } = requestUrl;
   const code = searchParams.get('code');
+  const oauthError = searchParams.get('error');
+  const oauthErrorDesc = searchParams.get('error_description');
   const safeNext = sanitizeNextPath(searchParams.get('next'));
 
   if (!isSupabaseConfigured()) {
     return NextResponse.redirect(new URL(safeNext, origin));
   }
 
+  if (oauthError) {
+    const errorCode = mapAuthCallbackErrorCode(oauthError, oauthErrorDesc);
+    return NextResponse.redirect(
+      new URL(`/login?error=${encodeURIComponent(errorCode)}`, origin)
+    );
+  }
+
   if (code) {
-    const supabase = await createClient();
+    const targetUrl = resolveCallbackRedirectUrl(request, safeNext);
+    const pendingCookies: Array<{
+      name: string;
+      value: string;
+      options: Parameters<NextResponse['cookies']['set']>[2];
+    }> = [];
+
+    const supabase = createServerClient(getSupabaseUrl(), getSupabaseAnonKey(), {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach((cookie) => {
+            pendingCookies.push(cookie);
+          });
+        },
+      },
+    });
+
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host')?.trim() ?? null;
-      const isLocalEnv = process.env.NODE_ENV === 'development';
-      const isSafeHost =
-        forwardedHost !== null && SAFE_HOST_RE.test(forwardedHost);
-      const trustedHosts = buildTrustedHosts(origin);
-      const normalizedForwardedHost = forwardedHost?.toLowerCase() ?? '';
-      const requestHost = requestUrl.host.toLowerCase();
-      const isSameLocalHttpOrigin =
-        requestUrl.protocol === 'http:' &&
-        (normalizedForwardedHost === requestHost ||
-          LOOPBACK_HOST_RE.test(normalizedForwardedHost));
-
-      if (
-        !isLocalEnv &&
-        isSafeHost &&
-        trustedHosts.has(normalizedForwardedHost) &&
-        !isSameLocalHttpOrigin
-      ) {
-        return NextResponse.redirect(
-          new URL(safeNext, `https://${normalizedForwardedHost}`)
-        );
-      }
-
-      return NextResponse.redirect(new URL(safeNext, origin));
+      const response = NextResponse.redirect(targetUrl);
+      pendingCookies.forEach(({ name, value, options }) => {
+        response.cookies.set(name, value, options);
+      });
+      return response;
     }
+
+    const errorCode = mapAuthCallbackErrorCode(error.name, error.message);
+    return NextResponse.redirect(
+      new URL(`/login?error=${encodeURIComponent(errorCode)}`, origin)
+    );
   }
 
   return NextResponse.redirect(

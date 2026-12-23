@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
 import { usePwaInstall } from '@/components/PwaRegistrar';
+import { AiKeyCard } from '@/components/settings/AiKeyCard';
 import { useTheme } from '@/components/ThemeProvider';
 import {
   getDefaultVoiceForLanguage,
@@ -362,6 +363,9 @@ export function SettingsClient({
           </button>
         </div>
       </div>
+
+      {/* BYOK AI API Key Card */}
+      <AiKeyCard />
 
       {/* Export Vocabulary (CSV & Anki TSV) */}
       <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 shadow-[var(--shadow-card)] space-y-4">

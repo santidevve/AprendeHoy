@@ -22,11 +22,12 @@ type AuthMode = 'signin' | 'signup';
 
 interface LoginFormProps {
   supabaseConfigured: boolean;
+  googleOAuthEnabled?: boolean;
   initialError: string | null;
   nextPath: string;
 }
 
-function mapSupabaseAuthError(message: string): string {
+export function mapSupabaseAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) {
     return 'Correo electrónico o contraseña incorrectos.';
@@ -40,14 +41,40 @@ function mapSupabaseAuthError(message: string): string {
   if (lower.includes('password should be at least')) {
     return 'La contraseña debe tener al menos 6 caracteres.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+  if (
+    lower.includes('provider is not enabled') ||
+    lower.includes('unsupported provider')
+  ) {
+    return 'El inicio de sesión con Google todavía no está habilitado en Supabase.';
+  }
+  if (lower.includes('signup is disabled') || lower.includes('signups not allowed')) {
+    return 'El registro de nuevas cuentas está desactivado temporalmente.';
+  }
+  if (
+    lower.includes('invalid email') ||
+    lower.includes('unable to validate email')
+  ) {
+    return 'El correo electrónico no tiene un formato válido.';
+  }
+  if (lower.includes('otp expired') || lower.includes('link is invalid')) {
+    return 'El enlace de confirmación expiró. Solicita uno nuevo.';
+  }
+  if (
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('over_email_send_rate_limit')
+  ) {
     return 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+  }
+  if (lower.includes('fetch failed') || lower.includes('network')) {
+    return 'No se pudo conectar con Supabase. Verifica tu conexión e inténtalo de nuevo.';
   }
   return 'No se pudo completar la solicitud. Verifica tus datos e inténtalo de nuevo.';
 }
 
 export function LoginForm({
   supabaseConfigured,
+  googleOAuthEnabled = false,
   initialError,
   nextPath,
 }: LoginFormProps) {
@@ -288,8 +315,8 @@ export function LoginForm({
           </div>
         )}
 
-        {/* Google OAuth (native Supabase Auth) */}
-        {supabaseConfigured && (
+        {/* Google OAuth (native Supabase Auth — shown only when enabled in Supabase Dashboard) */}
+        {supabaseConfigured && googleOAuthEnabled && (
           <div className="space-y-4">
             <button
               type="button"
