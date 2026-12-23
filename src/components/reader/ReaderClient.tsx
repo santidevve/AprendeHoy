@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlignLeft,
   ArrowLeft,
   Check,
   ExternalLink,
@@ -33,6 +34,11 @@ import {
   masteryLevelToStatus,
   type MasteryLevel,
 } from '@/lib/mastery';
+import {
+  estimateSentenceTimings,
+  findActiveSentenceIndex,
+  type SentenceTiming,
+} from '@/lib/sentenceTimings';
 import {
   extractSentenceContext,
   isNoSpaceLanguage,
@@ -178,6 +184,52 @@ export function ReaderClient({
   const [duration, setDuration] = useState(text.audio_duration_seconds ?? 0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [browserSpeechActive, setBrowserSpeechActive] = useState(false);
+
+  // Modo Oración (enabled by default as requested)
+  const timingsStorageKey = `vocaverso:timings:${text.id}`;
+  const [sentenceMode, setSentenceMode] = useState(true);
+  const [exactTimings, setExactTimings] = useState<SentenceTiming[]>([]);
+  const [timingsSource, setTimingsSource] = useState<'exact' | 'estimated'>('estimated');
+  const activeSentenceRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(timingsStorageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          timings?: SentenceTiming[];
+          source?: 'exact' | 'estimated';
+        };
+        if (Array.isArray(parsed?.timings) && parsed.timings.length > 0) {
+          setExactTimings(parsed.timings);
+          setTimingsSource(parsed.source === 'exact' ? 'exact' : 'estimated');
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [timingsStorageKey]);
+
+  const activeTimings = useMemo<SentenceTiming[]>(() => {
+    if (exactTimings.length > 0) return exactTimings;
+    if (duration > 0) return estimateSentenceTimings(text.body, duration);
+    return [];
+  }, [exactTimings, duration, text.body]);
+
+  const activeSentenceIndex = useMemo(() => {
+    if (!sentenceMode || activeTimings.length === 0) return -1;
+    return findActiveSentenceIndex(activeTimings, currentTime * 1000);
+  }, [sentenceMode, activeTimings, currentTime]);
+
+  useEffect(() => {
+    if (!sentenceMode || !isPlaying || activeSentenceIndex < 0) return;
+    activeSentenceRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+    });
+  }, [sentenceMode, isPlaying, activeSentenceIndex]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
@@ -542,6 +594,19 @@ export function ReaderClient({
       setDuration(data.durationSeconds ?? 0);
       setCurrentTime(0);
       setAudioStatus('ready');
+      if (Array.isArray(data.timings) && data.timings.length > 0) {
+        const src = data.timingsSource === 'exact' ? 'exact' : 'estimated';
+        setExactTimings(data.timings as SentenceTiming[]);
+        setTimingsSource(src);
+        try {
+          window.localStorage.setItem(
+            timingsStorageKey,
+            JSON.stringify({ timings: data.timings, source: src })
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
     } catch {
       setAudioStatus('failed');
       setAudioError('Error de conexión al generar el audio TTS.');
@@ -615,6 +680,21 @@ export function ReaderClient({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSentenceMode((value) => !value)}
+            data-testid="sentence-mode-toggle"
+            aria-pressed={sentenceMode}
+            title="Resaltar la oración exacta que se está reproduciendo"
+            className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors ${
+              sentenceMode
+                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <AlignLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Modo Oración</span>
+          </button>
           <button
             type="button"
             onClick={() => setPrioritize((value) => !value)}
@@ -836,6 +916,77 @@ export function ReaderClient({
           </div>
         )}
       </div>
+
+      {/* Synced Sentence Mode Panel (enabled by default) */}
+      {sentenceMode && audioStatus === 'ready' && activeTimings.length > 0 && (
+        <section
+          aria-label="Modo Oración sincronizado con el audio"
+          data-testid="sentence-mode-panel"
+          className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)] space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlignLeft className="w-4 h-4 text-[#F97316]" aria-hidden="true" />
+              <h2 className="text-xs font-semibold text-[var(--text-primary)]">
+                Modo Oración
+              </h2>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  timingsSource === 'exact'
+                    ? 'bg-[var(--state-success-bg)] text-[var(--state-success-text)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                }`}
+              >
+                {timingsSource === 'exact' ? 'Sincronía exacta' : 'Estimada'}
+              </span>
+            </div>
+            {timingsSource !== 'exact' && (
+              <button
+                type="button"
+                onClick={() => void handleGenerateAudio(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-text)] hover:underline"
+              >
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                <span>Resincronizar tiempos</span>
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-48 overflow-y-auto subtle-scroll space-y-1 pr-1">
+            {activeTimings.map((item, idx) => {
+              const isCurrent = idx === activeSentenceIndex;
+              return (
+                <button
+                  key={`${item.index}-${item.startMs}`}
+                  ref={isCurrent ? activeSentenceRef : null}
+                  type="button"
+                  onClick={() => {
+                    const el = audioRef.current;
+                    if (!el) return;
+                    el.currentTime = Math.max(0, item.startMs / 1000);
+                    setCurrentTime(el.currentTime);
+                    if (el.paused) {
+                      void el.play().then(() => setIsPlaying(true)).catch(() => {});
+                    }
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm leading-relaxed transition-colors flex items-start gap-2.5 border-l-2 ${
+                    isCurrent
+                      ? 'bg-[var(--accent-soft-bg)] border-[#F97316] text-[var(--text-primary)] font-medium'
+                      : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="text-[11px] font-mono tabular-nums shrink-0 mt-0.5 opacity-75">
+                    {formatTime(item.startMs / 1000)}
+                  </span>
+                  <span dir={text.isRtl ? 'rtl' : 'ltr'} className="flex-1">
+                    {item.text}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Phrase Selection Floating Helper */}
       {selectedPhrase && (

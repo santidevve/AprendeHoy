@@ -4,8 +4,10 @@ import { handleApiError, requireApiUser } from '@/lib/apiHelpers';
 import {
   countDueReviewCards,
   getProfileAndActiveLanguage,
+  lookupOrCacheTerm,
   upsertUserVocabularyStatus,
 } from '@/lib/data/repository';
+import { fetchExternalDictionary } from '@/lib/dictionary';
 import { normalizeTerm } from '@/lib/tokenizer';
 import {
   MASTERY_LEVELS,
@@ -20,6 +22,7 @@ const statusSchema = z
     vocabularyTermId: z.string().uuid().optional(),
     term: z.string().trim().min(1).max(160).optional(),
     languageId: z.number().int().positive().optional(),
+    translation: z.string().trim().min(1).max(240).optional(),
     status: z.enum(VOCAB_STATUSES).optional(),
     masteryLevel: z
       .number()
@@ -48,6 +51,7 @@ export async function POST(request: Request) {
 
     const languageId = sourceLang?.id ?? activeLanguage.languageId;
     const langCode = sourceLang?.code ?? activeLanguage.code;
+    const targetLangCode = profile.native_language_code || 'es';
 
     const resolvedMasteryLevel: MasteryLevel =
       payload.masteryLevel ?? statusToDefaultMasteryLevel(payload.status!);
@@ -61,7 +65,8 @@ export async function POST(request: Request) {
       term: payload.term,
       normalizedTerm: payload.term ? normalizeTerm(payload.term, langCode) : undefined,
       languageId,
-      targetLangCode: profile.native_language_code || 'es',
+      targetLangCode,
+      translation: payload.translation,
       status: resolvedStatus,
     });
 
@@ -72,9 +77,35 @@ export async function POST(request: Request) {
       );
     }
 
+    // Free fallback: if a phrase/word was saved with an empty translation, fill it automatically
+    let finalTerm = updated.term;
+    if (!finalTerm.cached_translation.trim() && finalTerm.display_term.trim()) {
+      try {
+        const lookedUp = await lookupOrCacheTerm({
+          userId: auth.user.id,
+          languageId: finalTerm.language_id,
+          normalizedTerm: finalTerm.normalized_term,
+          displayTerm: finalTerm.display_term,
+          targetLangCode,
+          onCacheMiss: () =>
+            fetchExternalDictionary({
+              term: finalTerm.display_term,
+              sourceLangCode: langCode,
+              targetLangCode,
+            }),
+        });
+        if (lookedUp.term.cached_translation.trim()) {
+          finalTerm = lookedUp.term;
+        }
+      } catch {
+        // Keep status update successful even if external dictionary is temporarily unavailable
+      }
+    }
+
     const dueCount = await countDueReviewCards(auth.user.id, activeLanguage.languageId);
     return NextResponse.json({
       ...updated,
+      term: finalTerm,
       masteryLevel: resolvedMasteryLevel,
       dueCount,
     });

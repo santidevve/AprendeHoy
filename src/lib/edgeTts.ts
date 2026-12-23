@@ -3,6 +3,11 @@ import {
   DEFAULT_EDGE_VOICES,
   isValidEdgeVoice,
 } from './edgeVoices';
+import {
+  estimateSentenceTimings,
+  parseEdgeMetadataChunks,
+  type SentenceTiming,
+} from './sentenceTimings';
 
 export {
   DEFAULT_EDGE_VOICES,
@@ -69,17 +74,41 @@ export function splitTextForTts(text: string, maxChunkChars = 2200): string[] {
   return chunks;
 }
 
-async function synthesizeChunk(tts: MsEdgeTTS, chunk: string): Promise<Buffer> {
-  const escaped = escapeSsmlText(chunk);
-  const { audioStream } = tts.toStream(escaped);
+interface SynthesizedChunkResult {
+  buffer: Buffer;
+  rawMetadata: string[];
+}
 
-  return new Promise<Buffer>((resolve, reject) => {
+async function synthesizeChunk(
+  tts: MsEdgeTTS,
+  chunk: string
+): Promise<SynthesizedChunkResult> {
+  const escaped = escapeSsmlText(chunk);
+  const { audioStream, metadataStream } = tts.toStream(escaped);
+
+  const rawMetadata: string[] = [];
+  if (metadataStream) {
+    metadataStream.on('data', (data: Buffer | Uint8Array | string) => {
+      rawMetadata.push(
+        typeof data === 'string'
+          ? data
+          : Buffer.isBuffer(data)
+            ? data.toString('utf8')
+            : Buffer.from(data).toString('utf8')
+      );
+    });
+    metadataStream.on('error', () => {
+      // Non-fatal: fall back to proportional sentence estimates if metadata drops
+    });
+  }
+
+  return new Promise<SynthesizedChunkResult>((resolve, reject) => {
     const buffers: Buffer[] = [];
     audioStream.on('data', (data: Buffer | Uint8Array) => {
       buffers.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
     });
     audioStream.on('end', () => {
-      resolve(Buffer.concat(buffers));
+      resolve({ buffer: Buffer.concat(buffers), rawMetadata });
     });
     audioStream.on('error', (err: Error) => {
       reject(err);
@@ -94,7 +123,7 @@ async function synthesizeChunkWithRetry(
   tts: MsEdgeTTS,
   chunk: string,
   attempts = TTS_CHUNK_ATTEMPTS
-): Promise<Buffer> {
+): Promise<SynthesizedChunkResult> {
   // msedge-tts rides an undocumented endpoint: transient drops are common,
   // so retry with exponential backoff before giving up on a chunk.
   let lastError: unknown;
@@ -115,10 +144,13 @@ export interface TtsSynthesisResult {
   buffer: Buffer;
   durationSeconds: number;
   voice: string;
+  timings: SentenceTiming[];
+  timingsSource: 'exact' | 'estimated';
 }
 
 /**
- * Synthesizes text to an MP3 Buffer using MS Edge Neural TTS (48kbps 24kHz mono).
+ * Synthesizes text to an MP3 Buffer using MS Edge Neural TTS (48kbps 24kHz mono)
+ * and captures exact sentence boundary timestamps via metadataStream.
  * Server-only module.
  */
 export async function synthesizeToMp3Buffer(
@@ -137,9 +169,15 @@ export async function synthesizeToMp3Buffer(
   });
 
   try {
-    await tts.setMetadata(chosenVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await tts.setMetadata(
+      chosenVoice,
+      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3,
+      { sentenceBoundaryEnabled: true, wordBoundaryEnabled: false }
+    );
 
-    const results: Buffer[] = new Array<Buffer>(chunks.length);
+    const results: SynthesizedChunkResult[] = new Array<SynthesizedChunkResult>(
+      chunks.length
+    );
     let nextIndex = 0;
     const worker = async (): Promise<void> => {
       while (nextIndex < chunks.length) {
@@ -154,7 +192,9 @@ export async function synthesizeToMp3Buffer(
         () => worker()
       )
     );
-    const mp3Parts = results.filter((part) => part && part.length > 0);
+    const mp3Parts = results
+      .map((item) => item?.buffer)
+      .filter((part): part is Buffer => Boolean(part && part.length > 0));
 
     const buffer = Buffer.concat(mp3Parts);
     if (buffer.length === 0) {
@@ -163,7 +203,38 @@ export async function synthesizeToMp3Buffer(
 
     // 48 kbps = 6000 bytes/second
     const durationSeconds = Math.max(1, Math.round(buffer.length / 6000));
-    return { buffer, durationSeconds, voice: chosenVoice };
+
+    const mergedTimings: SentenceTiming[] = [];
+    let offsetMs = 0;
+    for (const part of results) {
+      if (!part || part.buffer.length === 0) continue;
+      const chunkTimings = parseEdgeMetadataChunks(part.rawMetadata, offsetMs);
+      for (const item of chunkTimings) {
+        mergedTimings.push({
+          ...item,
+          index: mergedTimings.length,
+        });
+      }
+      offsetMs += Math.round((part.buffer.length / 6000) * 1000);
+    }
+
+    if (mergedTimings.length > 0) {
+      return {
+        buffer,
+        durationSeconds,
+        voice: chosenVoice,
+        timings: mergedTimings,
+        timingsSource: 'exact',
+      };
+    }
+
+    return {
+      buffer,
+      durationSeconds,
+      voice: chosenVoice,
+      timings: estimateSentenceTimings(text, durationSeconds),
+      timingsSource: 'estimated',
+    };
   } finally {
     tts.close();
   }

@@ -17,11 +17,14 @@ import {
   Send,
   Sparkles,
   Star,
+  Video,
   X,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
 import { CurriculumRoadmap } from '@/components/teacher/CurriculumRoadmap';
 import { RewardsAndLeaderboardPanel } from '@/components/teacher/RewardsAndLeaderboardPanel';
+import { YouGlishWidgetCard } from '@/components/teacher/YouGlishWidgetCard';
+import { extractYouGlishQueryFromText } from '@/lib/youglish';
 import type {
   MissionProgressSnapshot,
   WalletSnapshot,
@@ -212,6 +215,7 @@ export function TeacherClient({
     source: 'gemini' | 'fallback';
   } | null>(null);
   const [missionEvalLoading, setMissionEvalLoading] = useState(false);
+  const [activeYouGlish, setActiveYouGlish] = useState<string | null>(null);
   const activeCurriculumMissionRef = useRef<CurriculumMission | null>(null);
 
   const sessionRef = useRef<GeminiLiveSession | null>(null);
@@ -468,12 +472,13 @@ export function TeacherClient({
     setKeywords((prev) => prev.filter((k) => k !== target));
   };
 
-  const handleSavePhraseToSrs = async (term: string) => {
+  const handleSavePhraseToSrs = async (term: string, translation?: string) => {
     const res = await fetch('/api/vocabulary/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         term,
+        ...(translation?.trim() ? { translation: translation.trim() } : {}),
         languageId: activeLanguage.languageId,
         status: 'learning',
       }),
@@ -657,6 +662,10 @@ export function TeacherClient({
             setLiveTeacher(teacherDraftRef.current);
           },
           onTurnComplete: () => {
+            const voiceQuery = extractYouGlishQueryFromText(userDraftRef.current);
+            if (voiceQuery) {
+              setActiveYouGlish(voiceQuery);
+            }
             flushDrafts();
           },
           onError: (message) => {
@@ -715,7 +724,15 @@ export function TeacherClient({
   const handleSendText = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = textInput.trim();
-    if (!trimmed || !sessionRef.current) return;
+    if (!trimmed) return;
+    const ygQuery = extractYouGlishQueryFromText(trimmed);
+    if (ygQuery) {
+      setActiveYouGlish(ygQuery);
+    }
+    if (!sessionRef.current) {
+      if (ygQuery) setTextInput('');
+      return;
+    }
     const sent = sessionRef.current.sendText(trimmed);
     if (!sent) return;
     flushDrafts();
@@ -1279,7 +1296,7 @@ export function TeacherClient({
                             <button
                               type="button"
                               disabled={saved}
-                              onClick={() => void handleSavePhraseToSrs(phrase.term)}
+                              onClick={() => void handleSavePhraseToSrs(phrase.term, phrase.translation)}
                               className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                                 saved
                                   ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
@@ -1364,26 +1381,47 @@ export function TeacherClient({
                 )}
               </>
             )}
+            {activeYouGlish && (
+              <YouGlishWidgetCard
+                query={activeYouGlish}
+                langCode={languageCode}
+                onClose={() => setActiveYouGlish(null)}
+              />
+            )}
             <div ref={subtitlesEndRef} />
           </div>
 
-          <form onSubmit={handleSendText} className="flex gap-2 pt-1 border-t border-[var(--border-default)]">
+          <form onSubmit={handleSendText} className="flex flex-wrap gap-2 pt-1 border-t border-[var(--border-default)]">
             <label htmlFor="teacher-text-input" className="sr-only">
-              Enviar mensaje escrito al Teacher
+              Enviar mensaje escrito al Teacher o buscar en YouGlish
             </label>
             <input
               id="teacher-text-input"
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              disabled={!isActive}
               placeholder={
                 isActive
-                  ? 'Escribe un mensaje si no puedes hablar…'
-                  : 'Inicia la clase para escribir un mensaje'
+                  ? 'Escribe un mensaje o «ejemplo en youtube de…»'
+                  : 'Escribe una palabra o frase para ver en YouGlish…'
               }
-              className="flex-1 px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] disabled:opacity-60"
+              className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
+            <button
+              type="button"
+              disabled={!textInput.trim()}
+              onClick={() => {
+                const raw = textInput.trim();
+                if (!raw) return;
+                const extracted = extractYouGlishQueryFromText(raw) ?? raw;
+                setActiveYouGlish(extracted);
+              }}
+              aria-label="Buscar ejemplo de pronunciación en YouGlish"
+              className="px-3 py-2 rounded-lg border border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] text-[var(--accent-text)] text-xs font-medium hover:bg-[var(--accent-soft-surface)] disabled:opacity-40 inline-flex items-center gap-1.5"
+            >
+              <Video className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>YouGlish</span>
+            </button>
             <button
               type="submit"
               disabled={!isActive || !textInput.trim()}
@@ -1471,6 +1509,15 @@ export function TeacherClient({
                   >
                     {used && <Check className="w-3 h-3" aria-hidden="true" />}
                     <span>{keyword}</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveYouGlish(keyword)}
+                      aria-label={`Ver pronunciación de ${keyword} en YouGlish`}
+                      title="Ver ejemplo en YouGlish"
+                      className="p-0.5 rounded hover:bg-[var(--bg-canvas)]/40 opacity-80 hover:opacity-100"
+                    >
+                      <Video className="w-3 h-3" aria-hidden="true" />
+                    </button>
                     {!isActive && (
                       <button
                         type="button"

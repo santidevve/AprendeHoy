@@ -15,6 +15,7 @@ const supabaseOrigin = (() => {
 const connectSrc = ["'self'"];
 if (supabaseOrigin) connectSrc.push(supabaseOrigin);
 connectSrc.push("wss://generativelanguage.googleapis.com");
+connectSrc.push("https://youglish.com");
 
 // Signed MP3 URLs point at Supabase Storage; demo mode streams from /api.
 const mediaSrc = ["'self'", "blob:"];
@@ -22,12 +23,13 @@ if (supabaseOrigin) mediaSrc.push(supabaseOrigin);
 
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://youglish.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://i.ytimg.com https://youglish.com",
   `connect-src ${connectSrc.join(" ")}`,
   `media-src ${mediaSrc.join(" ")}`,
   "font-src 'self' data:",
+  "frame-src 'self' https://youglish.com https://www.youtube.com https://www.youtube-nocookie.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -282,6 +282,7 @@ export interface UpsertVocabStatusInput {
   normalizedTerm?: string;
   languageId?: number;
   targetLangCode?: string;
+  translation?: string;
   status: VocabStatus;
 }
 

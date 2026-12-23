@@ -282,6 +282,7 @@ export async function upsertUserVocabularyStatus(
           t.normalized_term === normalized &&
           t.target_lang_code === targetLangCode
       );
+      const incomingTranslation = input.translation?.trim() ?? "";
       if (!term && normalized) {
         term = {
           id: crypto.randomUUID(),
@@ -291,14 +292,17 @@ export async function upsertUserVocabularyStatus(
           target_lang_code: targetLangCode,
           phonetic: null,
           part_of_speech: null,
-          cached_translation: "",
+          cached_translation: incomingTranslation,
           cached_explanation: null,
           cached_example: null,
-          source: "manual",
+          source: incomingTranslation ? "manual" : "manual",
           created_at: nowIso,
           updated_at: nowIso,
         };
         store.vocabularyTerms.push(term);
+      } else if (term && !term.cached_translation.trim() && incomingTranslation) {
+        term.cached_translation = incomingTranslation;
+        term.updated_at = nowIso;
       }
     }
 
@@ -375,12 +379,25 @@ export async function upsertUserVocabularyStatus(
     const targetLangCode = input.targetLangCode ?? "es";
 
     if (normalized) {
+      const incomingTranslation = input.translation?.trim();
       const lookup = await lookupOrCacheTerm({
         userId,
         languageId: input.languageId,
         normalizedTerm: normalized,
         displayTerm: input.term.trim(),
         targetLangCode,
+        ...(incomingTranslation
+          ? {
+              onCacheMiss: async () => ({
+                phonetic: null,
+                partOfSpeech: null,
+                translation: incomingTranslation,
+                explanation: null,
+                example: null,
+                source: "manual" as const,
+              }),
+            }
+          : {}),
       });
       term = lookup.term;
     }

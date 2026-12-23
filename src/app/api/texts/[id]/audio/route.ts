@@ -165,6 +165,8 @@ export async function POST(
       audioUrl: saved.signedUrl,
       durationSeconds: saved.durationSeconds,
       voice: synthesized.voice,
+      timings: synthesized.timings,
+      timingsSource: synthesized.timingsSource,
       cached: false,
     });
   } catch (error) {
