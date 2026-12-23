@@ -24,6 +24,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAppShell } from '@/components/AppShellContext';
+import { BinancePayCard } from '@/components/dashboard/BinancePayCard';
 import type { DashboardStats, StatsRange, TextListItem } from '@/types/domain';
 
 interface DashboardClientProps {
@@ -476,6 +477,9 @@ export function DashboardClient({
           </div>
         )}
       </div>
+
+      {/* Voluntary support via Binance Pay */}
+      <BinancePayCard />
     </div>
   );
 }
