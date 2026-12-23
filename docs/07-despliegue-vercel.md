@@ -55,6 +55,20 @@ En **Supabase Dashboard → Authentication → URL Configuration**:
 - **Site URL:** `https://tu-dominio.vercel.app`
 - **Redirect URLs:** añade `https://tu-dominio.vercel.app/auth/callback` y `http://localhost:3000/auth/callback`
 
+### Inicio de sesión con Google (OAuth nativo de Supabase)
+
+Vocaverso usa **Google OAuth nativo en Supabase Auth** (sin Firebase). Para habilitar el botón **«Continuar con Google»** en `/login`:
+
+1. En **Google Cloud Console → APIs & Services → Credentials**, crea un **OAuth 2.0 Client ID** (tipo *Web application*).
+2. Añade como **Authorized redirect URI** la URL de callback de tu proyecto Supabase:
+   `https://<tu-project-ref>.supabase.co/auth/v1/callback`
+3. En **Supabase Dashboard → Authentication → Providers → Google**, activa el proveedor y pega el **Client ID** y **Client Secret**.
+4. Asegúrate de que `https://tu-dominio.vercel.app/auth/callback` esté en **Redirect URLs**.
+
+### Migración opcional de currículo y gamificación (`0004`)
+
+Para persistir monedas **Vocas**, progreso de las 16 misiones de voz y el ranking en producción, ejecuta también `supabase/migrations/0004_curriculum_and_gamification.sql` en el SQL Editor de Supabase. Mientras no se ejecute, la app funciona en modo degradado seguro sin errores.
+
 ## Verificación de la PWA en producción
 
 1. Abre `https://tu-dominio.vercel.app/manifest.webmanifest` y confirma `name: "Vocaverso"`, `theme_color: "#F97316"` y los iconos en `/icons/*`.

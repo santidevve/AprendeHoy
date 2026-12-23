@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Award,
   Check,
+  Coins,
   Loader2,
   Mic,
   MicOff,
@@ -14,13 +16,27 @@ import {
   RefreshCw,
   Send,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
+import { CurriculumRoadmap } from '@/components/teacher/CurriculumRoadmap';
+import { RewardsAndLeaderboardPanel } from '@/components/teacher/RewardsAndLeaderboardPanel';
+import type {
+  MissionProgressSnapshot,
+  WalletSnapshot,
+} from '@/lib/data/gamification';
 import {
   GeminiLiveSession,
   type LiveSessionStatus,
 } from '@/lib/geminiLiveClient';
+import {
+  CURRENCY_NAME,
+  CURRICULUM_UNITS,
+  REWARD_CATALOG,
+  getNextCurriculumMission,
+  type CurriculumMission,
+} from '@/lib/teacherCurriculum';
 import {
   DEFAULT_LIVE_VOICE,
   LIVE_VOICES,
@@ -169,6 +185,33 @@ export function TeacherClient({
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [savedPhrases, setSavedPhrases] = useState<Record<string, boolean>>({});
 
+  // Curriculum roadmap, Vocas wallet & evaluation
+  const [teacherMode, setTeacherMode] = useState<'free' | 'curriculum' | 'rewards'>('free');
+  const [wallet, setWallet] = useState<WalletSnapshot>({
+    coins: 0,
+    xpTotal: 0,
+    streakFreezes: 0,
+    persisted: false,
+  });
+  const [curriculumProgress, setCurriculumProgress] = useState<MissionProgressSnapshot[]>([]);
+  const [unlockedUnitBadges, setUnlockedUnitBadges] = useState<string[]>([]);
+  const [activeCurriculumMission, setActiveCurriculumMission] =
+    useState<CurriculumMission | null>(null);
+  const [missionEval, setMissionEval] = useState<{
+    missionId: string;
+    completed: boolean;
+    score: number;
+    stars: number;
+    criteriaMet: [boolean, boolean, boolean];
+    feedbackSummary: string;
+    coinsAwarded: number;
+    xpAwarded: number;
+    unitBadgeEarned: string | null;
+    source: 'gemini' | 'fallback';
+  } | null>(null);
+  const [missionEvalLoading, setMissionEvalLoading] = useState(false);
+  const activeCurriculumMissionRef = useRef<CurriculumMission | null>(null);
+
   const sessionRef = useRef<GeminiLiveSession | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef<number | null>(null);
@@ -199,6 +242,104 @@ export function TeacherClient({
   useEffect(() => {
     maxSecondsRef.current = maxSeconds;
   }, [maxSeconds]);
+
+  useEffect(() => {
+    activeCurriculumMissionRef.current = activeCurriculumMission;
+  }, [activeCurriculumMission]);
+
+  const refreshCurriculum = useCallback(() => {
+    fetch('/api/teacher/curriculum', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            wallet?: WalletSnapshot;
+            progress?: MissionProgressSnapshot[];
+            unlockedUnitBadges?: string[];
+          } | null
+        ) => {
+          if (data?.wallet) setWallet(data.wallet);
+          if (Array.isArray(data?.progress)) setCurriculumProgress(data.progress);
+          if (Array.isArray(data?.unlockedUnitBadges)) {
+            setUnlockedUnitBadges(data.unlockedUnitBadges);
+          }
+        }
+      )
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshCurriculum();
+  }, [refreshCurriculum]);
+
+  const evaluateCurriculumMission = useCallback(
+    async (transcriptLines: SubtitleLine[]) => {
+      const target = activeCurriculumMissionRef.current;
+      if (!target) return;
+      const userCount = transcriptLines.filter((l) => l.role === 'user').length;
+      if (userCount === 0) return;
+
+      setMissionEvalLoading(true);
+      try {
+        const res = await fetch('/api/teacher/evaluate-mission', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            missionId: target.id,
+            transcript: transcriptLines.map((l) => ({ role: l.role, text: l.text })),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          missionId: string;
+          completed: boolean;
+          score: number;
+          stars: number;
+          criteriaMet: [boolean, boolean, boolean];
+          feedbackSummary: string;
+          coinsAwarded: number;
+          xpAwarded: number;
+          unitBadgeEarned: string | null;
+          wallet?: WalletSnapshot;
+          source: 'gemini' | 'fallback';
+        };
+        setMissionEval({
+          missionId: data.missionId,
+          completed: data.completed,
+          score: data.score,
+          stars: data.stars,
+          criteriaMet: data.criteriaMet,
+          feedbackSummary: data.feedbackSummary,
+          coinsAwarded: data.coinsAwarded,
+          xpAwarded: data.xpAwarded,
+          unitBadgeEarned: data.unitBadgeEarned,
+          source: data.source,
+        });
+        if (data.wallet) setWallet(data.wallet);
+        refreshCurriculum();
+      } catch {
+        // Non-blocking evaluation failure
+      } finally {
+        setMissionEvalLoading(false);
+      }
+    },
+    [refreshCurriculum]
+  );
+
+  const handleStartCurriculumMission = useCallback((selected: CurriculumMission) => {
+    setActiveCurriculumMission(selected);
+    setScenario(selected.scenario);
+    setMission({
+      title: selected.title,
+      summary: selected.canDo,
+      steps: selected.criteria,
+      source: 'fallback',
+    });
+    setKeywords(selected.suggestedWords.slice(0, 8));
+    setMissionEval(null);
+    setFeedback(null);
+    setTeacherMode('free');
+  }, []);
 
   useEffect(() => {
     if (subtitlesEndRef.current) {
@@ -407,8 +548,9 @@ export function TeacherClient({
         recordMinutes(seconds);
       }
       void requestFeedback(finalTranscript);
+      void evaluateCurriculumMission(finalTranscript);
     },
-    [flushDrafts, recordMinutes, requestFeedback, stopTimer]
+    [evaluateCurriculumMission, flushDrafts, recordMinutes, requestFeedback, stopTimer]
   );
 
   const handleEndSession = useCallback(() => {
@@ -429,7 +571,8 @@ export function TeacherClient({
       recordMinutes(Math.round((Date.now() - startedAt) / 1000));
     }
     void requestFeedback(finalTranscript);
-  }, [flushDrafts, recordMinutes, requestFeedback, stopTimer]);
+    void evaluateCurriculumMission(finalTranscript);
+  }, [evaluateCurriculumMission, flushDrafts, recordMinutes, requestFeedback, stopTimer]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -607,6 +750,17 @@ export function TeacherClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="teacher-wallet-pill"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-xs font-semibold text-[var(--accent-text)] tabular-nums"
+          >
+            <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {wallet.coins} {CURRENCY_NAME}
+            </span>
+            <span className="text-[var(--text-faint)]">·</span>
+            <span className="text-[var(--text-secondary)]">{wallet.xpTotal} XP</span>
+          </span>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs font-medium text-[var(--accent-text)]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" aria-hidden="true" />
             <span>
@@ -615,6 +769,171 @@ export function TeacherClient({
           </span>
         </div>
       </header>
+
+      {/* Mode Switcher */}
+      <div
+        role="tablist"
+        aria-label="Modo del Teacher Virtual"
+        className="inline-flex flex-wrap p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] gap-1"
+      >
+        {(
+          [
+            { id: 'free', label: 'Modo Libre' },
+            { id: 'curriculum', label: 'Currículo' },
+            { id: 'rewards', label: 'Premios & Ranking' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={teacherMode === item.id}
+            onClick={() => setTeacherMode(item.id)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              teacherMode === item.id
+                ? 'bg-[#F97316] text-white'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {teacherMode === 'curriculum' && (
+        <CurriculumRoadmap
+          units={CURRICULUM_UNITS}
+          progress={curriculumProgress}
+          unlockedUnitBadges={unlockedUnitBadges}
+          activeMissionId={activeCurriculumMission?.id ?? null}
+          currencyName={CURRENCY_NAME}
+          onStartMission={handleStartCurriculumMission}
+        />
+      )}
+
+      {teacherMode === 'rewards' && (
+        <RewardsAndLeaderboardPanel
+          rewards={REWARD_CATALOG}
+          wallet={wallet}
+          unlockedUnitBadges={unlockedUnitBadges}
+          currencyName={CURRENCY_NAME}
+          onWalletUpdated={(next) => setWallet(next)}
+        />
+      )}
+
+      {teacherMode === 'free' && (
+        <div className="space-y-5">
+      {activeCurriculumMission && (
+        <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+          <Award className="w-3.5 h-3.5 text-[#F97316] shrink-0" aria-hidden="true" />
+          <span>
+            Misión del currículo ({activeCurriculumMission.cefr}):{' '}
+            <strong>{activeCurriculumMission.title}</strong>
+          </span>
+          <div className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setTeacherMode('curriculum')}
+              className="text-[var(--accent-text)] font-medium hover:underline"
+            >
+              Ver roadmap
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCurriculumMission(null);
+                setMissionEval(null);
+              }}
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Salir a libre
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(missionEvalLoading || missionEval) && activeCurriculumMission && (
+        <section
+          aria-label="Resultado de la misión del currículo"
+          className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] space-y-3"
+        >
+          {missionEvalLoading ? (
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#F97316]" aria-hidden="true" />
+              <span>Evaluando los 3 criterios de tu misión…</span>
+            </div>
+          ) : (
+            missionEval && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {missionEval.completed
+                        ? '¡Misión completada!'
+                        : 'Buen intento — sigue practicando'}
+                    </h2>
+                    <span className="inline-flex items-center gap-0.5">
+                      {[1, 2, 3].map((n) => (
+                        <Star
+                          key={n}
+                          className={`w-4 h-4 ${
+                            n <= missionEval.stars
+                              ? 'fill-[#F97316] text-[#F97316]'
+                              : 'text-[var(--text-faint)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      ))}
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--accent-text)] tabular-nums">
+                    +{missionEval.coinsAwarded} {CURRENCY_NAME} · +{missionEval.xpAwarded} XP
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {missionEval.feedbackSummary}
+                </p>
+                <ol className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  {activeCurriculumMission.criteria.map((criterion, idx) => {
+                    const met = missionEval.criteriaMet[idx];
+                    return (
+                      <li
+                        key={idx}
+                        className={`px-3 py-2 rounded-lg border text-xs flex items-start gap-2 ${
+                          met
+                            ? 'bg-[var(--state-success-bg)] border-[var(--state-success-border)] text-[var(--state-success-text)]'
+                            : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{criterion}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {missionEval.unitBadgeEarned && (
+                  <p className="text-xs font-semibold text-[var(--accent-text)]">
+                    Insignia desbloqueada: {missionEval.unitBadgeEarned}
+                  </p>
+                )}
+                {missionEval.completed && (() => {
+                  const next = getNextCurriculumMission(activeCurriculumMission.id);
+                  if (!next) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => handleStartCurriculumMission(next)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium"
+                    >
+                      <span>Siguiente misión: {next.title}</span>
+                    </button>
+                  );
+                })()}
+              </>
+            )
+          )}
+        </section>
+      )}
 
       {readingContext && (
         <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs text-[var(--text-primary)] flex flex-wrap items-center gap-2">
@@ -992,7 +1311,7 @@ export function TeacherClient({
             )}
           </div>
 
-          <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+          <div className="max-h-72 overflow-y-auto subtle-scroll space-y-2.5 pr-1">
             {subtitles.length === 0 && !liveUser && !liveTeacher ? (
               <p className="text-xs text-[var(--text-muted)] py-6 text-center">
                 Los subtítulos de tu conversación aparecerán aquí cuando inicies la clase.
@@ -1180,6 +1499,8 @@ export function TeacherClient({
           </div>
         </aside>
       </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Vocaverso Globe">
+  <defs>
+    <radialGradient id="oceanGrad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1E3A8A" />
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+    <clipPath id="globeClip">
+      <circle cx="60" cy="56" r="40" />
+    </clipPath>
+  </defs>
+
+  <!-- Subtle outer orbital ring -->
+  <ellipse cx="60" cy="56" rx="50" ry="18" transform="rotate(-18 60 56)" fill="none" stroke="url(#ringGrad)" stroke-width="3" stroke-opacity="0.7" />
+
+  <!-- Globe sphere -->
+  <circle cx="60" cy="56" r="40" fill="url(#oceanGrad)" />
+
+  <!-- Continents (stylized, warm palette) -->
+  <g clip-path="url(#globeClip)">
+    <!-- Americas -->
+    <path d="M25 32 C32 28, 42 30, 44 38 C45 43, 39 48, 41 53 C44 58, 50 61, 47 71 C45 79, 41 86, 37 92 L29 88 C32 80, 35 72, 32 65 C28 57, 22 54, 24 44 Z" fill="#10B981" />
+    <!-- Europe / Africa -->
+    <path d="M61 28 C69 26, 78 29, 80 36 C77 41, 71 42, 72 47 C75 51, 82 54, 80 63 C78 72, 72 80, 67 84 C63 80, 61 72, 62 65 C63 58, 57 54, 58 47 C59 41, 63 39, 61 28 Z" fill="#F97316" />
+    <!-- East Asia / Island hints -->
+    <path d="M84 36 C92 34, 100 39, 100 47 C97 52, 91 52, 87 48 Z" fill="#FBBF24" />
+    <ellipse cx="90" cy="70" rx="7" ry="4.5" fill="#10B981" />
+
+    <!-- Subtle latitude/longitude lines -->
+    <ellipse cx="60" cy="56" rx="20" ry="40" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2" />
+    <line x1="20" y1="56" x2="100" y2="56" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="1.2" />
+    <path d="M25 38 Q60 44 95 38" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.2" />
+    <path d="M25 74 Q60 68 95 74" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.2" />
+
+    <!-- Soft specular highlight -->
+    <ellipse cx="44" cy="36" rx="16" ry="10" transform="rotate(-24 44 36)" fill="#FFFFFF" fill-opacity="0.18" />
+  </g>
+
+  <!-- Sphere rim -->
+  <circle cx="60" cy="56" r="40" fill="none" stroke="#1E40AF" stroke-opacity="0.35" stroke-width="1.5" />
+
+  <!-- Minimalist stand -->
+  <path d="M36 96 C46 105, 74 105, 84 96" fill="none" stroke="url(#ringGrad)" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="60" y1="103" x2="60" y2="112" stroke="url(#ringGrad)" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="46" y1="112" x2="74" y2="112" stroke="url(#ringGrad)" stroke-width="3.5" stroke-linecap="round" />
+</svg>

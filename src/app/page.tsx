@@ -98,57 +98,66 @@ export default function LandingPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Header */}
-      <header className="max-w-5xl mx-auto flex items-center justify-between px-6 py-5">
-        <div className="flex items-center gap-2.5">
-          <VocaversoBrandMark />
-          <span className="font-semibold text-lg">Vocaverso</span>
+      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-xs border-b border-[var(--border-default)]">
+        <div className="max-w-5xl mx-auto flex items-center justify-between px-6 py-4">
+          <Link href="/" className="flex items-center gap-2.5">
+            <VocaversoBrandMark />
+            <span className="font-semibold text-lg tracking-tight">Vocaverso</span>
+          </Link>
+          <nav className="flex items-center gap-4 text-sm">
+            <Link
+              href="/tutoriales"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+            >
+              Tutoriales
+            </Link>
+            <Link
+              href="/login"
+              className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-medium transition-all"
+            >
+              Entrar
+            </Link>
+          </nav>
         </div>
-        <nav className="flex items-center gap-3 text-sm">
-          <Link
-            href="/tutoriales"
-            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            Tutoriales
-          </Link>
-          <Link
-            href="/login"
-            className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-medium transition-colors"
-          >
-            Entrar
-          </Link>
-        </nav>
       </header>
 
       {/* Hero */}
-      <section className="max-w-5xl mx-auto px-6 pt-14 pb-20 text-center">
-        <p className="inline-block px-3 py-1 rounded-full text-xs font-medium bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[#F97316] mb-6">
-          Gratis · Sin suscripciones · PWA
-        </p>
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-tight">
+      <section className="max-w-5xl mx-auto px-6 pt-12 pb-16 sm:pt-16 sm:pb-20 text-center">
+        <div className="flex justify-center mb-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/vocaverso-globe.svg"
+            alt="Globo terráqueo de Vocaverso"
+            width={72}
+            height={72}
+            className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
+          />
+        </div>
+        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.12] max-w-3xl mx-auto">
           Aprende idiomas leyendo
           <span className="text-[#F97316]"> textos reales</span>
         </h1>
-        <p className="max-w-2xl mx-auto mt-5 text-base sm:text-lg text-[var(--text-muted)]">
+        <p className="max-w-2xl mx-auto mt-5 text-base sm:text-lg text-[var(--text-muted)] leading-relaxed">
           Importa cualquier artículo, escúchalo con voces neuronales gratuitas,
-          guarda el vocabulario que aparezca y deja que la repetición espaciada
-          SM-2 haga el resto.
+          guarda el vocabulario que aparezca y practica hablando con el Teacher
+          Virtual por voz.
         </p>
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
             href="/login"
-            className="px-6 py-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-medium transition-colors"
+            className="px-6 py-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.98] text-white font-medium transition-all"
           >
             Empieza ahora
           </Link>
           <Link
             href="/tutoriales"
-            className="px-6 py-3 rounded-lg border border-[var(--border-default)] hover:border-[#F97316] text-sm font-medium transition-colors"
+            className="px-6 py-3 rounded-lg border border-[var(--border-default)] hover:border-[#F97316] active:scale-[0.98] text-sm font-medium transition-all"
           >
             Ver tutoriales
           </Link>
         </div>
         <p className="mt-4 text-xs text-[var(--text-muted)]">
-          También puedes probar el modo demostración sin crear cuenta.
+          Gratis · Sin suscripciones · También puedes explorar el modo demostración sin crear cuenta.
         </p>
       </section>
 

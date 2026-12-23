@@ -1,6 +1,17 @@
-# Vocaverso (`AprendeHoy`)
+<div align="center">
+  <img src="./public/images/vocaverso-globe.svg" alt="Globo terráqueo de Vocaverso" width="96" height="96" />
+  <h1>Vocaverso</h1>
+  <p><strong>Aprende idiomas leyendo textos reales, escuchando audio neuronal gratuito y hablando con un Teacher Virtual.</strong></p>
+  <p>
+    <a href="https://vocaverso.vercel.app"><img src="https://img.shields.io/badge/Demo-vocaverso.vercel.app-F97316?style=flat-square&logo=vercel&logoColor=white" alt="Demo en Vercel" /></a>
+    <a href="https://github.com/santidevve/AprendeHoy/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.0-EA580C?style=flat-square" alt="Release v1.0.0" /></a>
+    <a href="https://github.com/santidevve/AprendeHoy/actions"><img src="https://img.shields.io/github/actions/workflow/status/santidevve/AprendeHoy/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
+    <img src="https://img.shields.io/badge/Next.js-16-18181B?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+    <img src="https://img.shields.io/badge/PWA-Offline%20Ready-2563EB?style=flat-square" alt="PWA Ready" />
+  </p>
+</div>
 
-**Vocaverso** es una plataforma web minimalista (PWA) para aprender cualquier idioma leyendo textos reales, escuchando narración neuronal gratuita con **MS Edge TTS** y consolidando vocabulario con repetición espaciada **SM-2**. Todo el núcleo (lector, TTS, SRS, estadísticas) funciona sin IA; el **Teacher Virtual** es opcional y usa una clave gratuita de Google AI Studio (Gemini Live) que nunca llega al navegador.
+**Vocaverso** (`AprendeHoy`) es una plataforma web minimalista (PWA) para aprender cualquier idioma leyendo textos reales, escuchando narración neuronal gratuita con **MS Edge TTS** y consolidando vocabulario con repetición espaciada **SM-2**. Todo el núcleo (lector, TTS, SRS, estadísticas) funciona sin IA; el **Teacher Virtual** y el análisis inteligente al importar son opcionales y usan una clave gratuita de Google AI Studio que nunca llega al navegador.
 
 ## Características principales
 
@@ -63,4 +74,15 @@ npm run build      # Compilación de producción
 | [06-algoritmo-sm2-y-estadisticas.md](./docs/06-algoritmo-sm2-y-estadisticas.md) | Fórmulas SM-2, heartbeat, métricas 7d/30d/90d y exportación CSV/Anki TSV. |
 | [07-despliegue-vercel.md](./docs/07-despliegue-vercel.md) | Guía completa de despliegue mediante **Vercel CLI**, variables de entorno, Supabase Auth y PWA. |
 | [08-teacher-virtual-e-ia.md](./docs/08-teacher-virtual-e-ia.md) | Teacher Virtual (Gemini Live), misiones dinámicas, feedback post-sesión, análisis IA al importar y dominio `1–5`. |
-| Migraciones | Aplica `supabase/migrations/0001…0003` en orden: 0003 alinea cuotas, cierra la escritura cliente de `vocabulary_terms`, añade `profiles.timezone`, `text_terms` e índices trigram. |
+| [09-curriculo-teacher-y-gamificacion.md](./docs/09-curriculo-teacher-y-gamificacion.md) | Currículo de voz A1–B2 (16 misiones), moneda **Vocas**, premios y ranking XP. |
+| Migraciones | Aplica `supabase/migrations/0001…0004` en orden: 0003 alinea cuotas, cierra la escritura cliente de `vocabulary_terms`, añade `profiles.timezone`, `text_terms` e índices trigram; 0004 añade tablas aditivas para currículo, **Vocas**, premios y XP con RLS. |
+
+## Rama principal protegida
+
+La rama `main` está protegida en GitHub mediante **Branch Protection** y [`.github/CODEOWNERS`](./.github/CODEOWNERS):
+
+- **Propietario de código:** `@santidevve`.
+- **Revisión obligatoria:** todo Pull Request hacia `main` requiere revisión aprobada del *Code Owner* (`@santidevve`).
+- **CI obligatorio:** el check `verify` (`typecheck`, `lint`, `test` y `build`) debe estar en verde antes de fusionar.
+- **Sin force-push ni borrado:** `allow_force_pushes: false` y `allow_deletions: false`.
+

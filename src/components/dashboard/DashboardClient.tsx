@@ -211,7 +211,7 @@ export function DashboardClient({
 
               <Link
                 href={`/texts/${recentText.id}`}
-                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium transition-colors"
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white text-sm font-medium transition-all"
               >
                 <BookOpen className="w-4 h-4" aria-hidden="true" />
                 <span>Seguir leyendo</span>
