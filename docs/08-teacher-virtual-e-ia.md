@@ -20,7 +20,7 @@ Este documento resume las funciones impulsadas por **Google AI Studio (capa grat
   - **Pista (simple)** (paráfrasis básica en el mismo idioma)
 - **Checklist en vivo:** detecta en la transcripción del usuario las palabras objetivo usadas (insensible a mayúsculas y acentos).
 - **Feedback post-sesión (`POST /api/teacher/feedback`):** al finalizar, analiza la transcripción y muestra hasta 3 errores clave (`Dijiste → Mejor di`), hasta 3 frases nuevas con botón **«Añadir a Repaso SRS»** y una frase motivadora.
-- **Límite diario:** protegido con el bucket `live_teacher_sessions` (`10` sesiones/día).
+- **Límite diario:** protegido con el bucket `live_teacher_sessions` (`50` sesiones/día).
 
 ## 3. Procesamiento de textos al importar (`POST /api/texts/analyze`)
 

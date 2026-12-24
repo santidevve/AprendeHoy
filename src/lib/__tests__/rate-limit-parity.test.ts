@@ -19,6 +19,7 @@ describe("rate limits: app config matches SQL hard ceilings", () => {
     "0001_initial_schema.sql",
     "0002_live_teacher_sessions.sql",
     "0003_quotas_rls_timezone_search.sql",
+    "0007_raise_teacher_sessions_limit.sql",
   ];
   const sql = files
     .map((file) => readFileSync(path.join(migrationsDir, file), "utf-8"))

@@ -5,7 +5,7 @@ export const DAILY_RATE_LIMITS: Record<RateLimitBucket, number> = {
   translation_lookups: 200,
   url_imports: 30,
   tts_syntheses: 25,
-  live_teacher_sessions: 10,
+  live_teacher_sessions: 50,
 };
 
 export const BUCKET_LABELS: Record<RateLimitBucket, string> = {
