@@ -59,6 +59,28 @@ export async function createLiveEphemeralToken(
         },
       },
       systemInstruction: { parts: [{ text: input.systemInstruction }] },
+      tools: [
+        {
+          functionDeclarations: [
+            {
+              name: 'open_youglish',
+              description:
+                'Opens an embedded YouGlish pronunciation widget with public YouTube videos and subtitles directly inside the conversation chat whenever the learner asks to hear a word, phrase, or expression pronounced on YouGlish or YouTube (including saying "esta expresión" or "that phrase").',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  expression: {
+                    type: 'STRING',
+                    description:
+                      'The exact word or short phrase in the target language to search on YouGlish.',
+                  },
+                },
+                required: ['expression'],
+              },
+            },
+          ],
+        },
+      ],
       inputAudioTranscription: { languageCodes: [input.languageCode] },
       outputAudioTranscription: {},
     },

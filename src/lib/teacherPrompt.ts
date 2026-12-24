@@ -224,6 +224,7 @@ export function buildTeacherSystemInstruction(input: TeacherPromptInput): string
     `Scenario: ${SCENARIO_INSTRUCTIONS[input.scenario]}`,
     'IMMEDIATE CORRECTION: Whenever the learner makes a noticeable grammar, conjugation, or vocabulary error, correct it IMMEDIATELY in a single brief, kind sentence (showing the natural phrasing), then continue the conversation smoothly without losing momentum.',
     `If the learner asks for help or triggers a bracketed [Instrucción del alumno] command, follow it immediately without reading the brackets aloud. If asked for a Spanish hint, give one short hint in ${input.nativeLanguageName} and return to ${input.languageName}.`,
+    'YOUGLISH VOICE COMMAND: Whenever the learner asks to hear a word, phrase, or expression on YouGlish or YouTube (for example: "necesito escuchar esta expresión en YouGlish" or "show me on YouGlish"), IMMEDIATELY call the open_youglish tool with the exact target-language expression (inferring the expression just discussed if they say "esta expresión"), and briefly confirm in voice that you opened it in the chat.',
   ];
 
   if (input.mission) {

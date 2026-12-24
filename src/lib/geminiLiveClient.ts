@@ -19,6 +19,7 @@ export interface GeminiLiveCallbacks {
   onInputTranscript?: (text: string) => void;
   onOutputTranscript?: (text: string) => void;
   onTurnComplete?: () => void;
+  onOpenYouGlish?: (expression: string) => void;
   onError?: (message: string) => void;
   onClose?: (reason?: string) => void;
 }
@@ -252,6 +253,13 @@ export class GeminiLiveSession {
 
     let data: {
       setupComplete?: unknown;
+      toolCall?: {
+        functionCalls?: Array<{
+          id?: string;
+          name?: string;
+          args?: Record<string, unknown>;
+        }>;
+      };
       serverContent?: {
         modelTurn?: { parts?: { inlineData?: { data?: string; mimeType?: string }; text?: string }[] };
         inputTranscription?: { text?: string };
@@ -271,6 +279,40 @@ export class GeminiLiveSession {
       this.setupComplete = true;
       this.setStatus('listening');
       return;
+    }
+
+    const functionCalls = data.toolCall?.functionCalls;
+    if (functionCalls?.length) {
+      const functionResponses: Array<{
+        id?: string;
+        name: string;
+        response: Record<string, unknown>;
+      }> = [];
+      for (const call of functionCalls) {
+        if (call.name === 'open_youglish') {
+          const expr =
+            typeof call.args?.expression === 'string'
+              ? call.args.expression.trim()
+              : '';
+          if (expr) {
+            this.callbacks.onOpenYouGlish?.(expr);
+          }
+          functionResponses.push({
+            ...(call.id ? { id: call.id } : {}),
+            name: 'open_youglish',
+            response: expr
+              ? { ok: true, expression: expr, shownInChat: true }
+              : { ok: false, error: 'Missing expression' },
+          });
+        }
+      }
+      if (
+        functionResponses.length > 0 &&
+        this.ws &&
+        this.ws.readyState === WebSocket.OPEN
+      ) {
+        this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      }
     }
 
     const content = data.serverContent;

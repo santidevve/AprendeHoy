@@ -24,7 +24,11 @@ import { useAppShell } from '@/components/AppShellContext';
 import { CurriculumRoadmap } from '@/components/teacher/CurriculumRoadmap';
 import { RewardsAndLeaderboardPanel } from '@/components/teacher/RewardsAndLeaderboardPanel';
 import { YouGlishWidgetCard } from '@/components/teacher/YouGlishWidgetCard';
-import { extractYouGlishQueryFromText } from '@/lib/youglish';
+import {
+  extractLastQuotedExpression,
+  extractYouGlishQueryFromText,
+  isDeicticYouGlishRequest,
+} from '@/lib/youglish';
 import type {
   MissionProgressSnapshot,
   WalletSnapshot,
@@ -662,11 +666,28 @@ export function TeacherClient({
             setLiveTeacher(teacherDraftRef.current);
           },
           onTurnComplete: () => {
-            const voiceQuery = extractYouGlishQueryFromText(userDraftRef.current);
+            const spoken = userDraftRef.current;
+            const voiceQuery = extractYouGlishQueryFromText(spoken);
             if (voiceQuery) {
               setActiveYouGlish(voiceQuery);
+            } else if (isDeicticYouGlishRequest(spoken)) {
+              const lastTeacher = [...subtitlesRef.current]
+                .reverse()
+                .find((l) => l.role === 'teacher')?.text;
+              const inferred =
+                extractLastQuotedExpression(lastTeacher) ??
+                keywordsRef.current[keywordsRef.current.length - 1] ??
+                null;
+              if (inferred) {
+                setActiveYouGlish(inferred);
+              }
             }
             flushDrafts();
+          },
+          onOpenYouGlish: (expression) => {
+            if (expression.trim()) {
+              setActiveYouGlish(expression.trim());
+            }
           },
           onError: (message) => {
             setErrorMsg(message);
@@ -728,9 +749,20 @@ export function TeacherClient({
     const ygQuery = extractYouGlishQueryFromText(trimmed);
     if (ygQuery) {
       setActiveYouGlish(ygQuery);
+    } else if (isDeicticYouGlishRequest(trimmed)) {
+      const lastTeacher = [...subtitlesRef.current]
+        .reverse()
+        .find((l) => l.role === 'teacher')?.text;
+      const inferred =
+        extractLastQuotedExpression(lastTeacher) ??
+        keywordsRef.current[keywordsRef.current.length - 1] ??
+        null;
+      if (inferred) {
+        setActiveYouGlish(inferred);
+      }
     }
     if (!sessionRef.current) {
-      if (ygQuery) setTextInput('');
+      if (ygQuery || isDeicticYouGlishRequest(trimmed)) setTextInput('');
       return;
     }
     const sent = sessionRef.current.sendText(trimmed);
