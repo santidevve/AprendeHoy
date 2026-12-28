@@ -52,7 +52,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["msedge-tts", "ws"],
+  serverExternalPackages: ["msedge-tts", "ws", "unpdf"],
   turbopack: {
     rules: {
       "*.css": {

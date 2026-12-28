@@ -478,6 +478,10 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
     setFileDetection(null);
     setFileAnalysis(null);
     if (!file) return;
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      // Binary PDFs are extracted and curated server-side via unpdf + Google AI Studio
+      return;
+    }
     try {
       const content = await file.text();
       const analysis = await runAnalysis(content.slice(0, 12_000), {
@@ -496,7 +500,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
   const handleUploadFile = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedFile) {
-      setErrorMsg('Selecciona un archivo .txt o .srt.');
+      setErrorMsg('Selecciona un archivo .pdf, .txt o .srt.');
       return;
     }
     setBusy(true);
@@ -581,7 +585,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
             Lecturas
           </h1>
           <p className="text-sm text-[var(--text-muted)] mt-0.5">
-            Importa artículos desde cualquier URL, sube subtítulos (.srt / .txt) o pega tu propio texto
+            Importa artículos (incluye Wikipedia limpia con IA), sube .pdf / .txt / .srt o pega tu propio texto
           </p>
         </div>
 
@@ -601,7 +605,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
           >
             <FileUp className="w-4 h-4" aria-hidden="true" />
-            <span>Subir .txt / .srt</span>
+            <span>Subir .pdf / .txt / .srt</span>
           </button>
 
           <button
@@ -1002,13 +1006,13 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
             onSubmit={handleUploadFile}
             role="dialog"
             aria-modal="true"
-            aria-label="Subir archivo .txt o .srt"
+            aria-label="Subir archivo .pdf, .txt o .srt"
             onClick={(e) => e.stopPropagation()}
             className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-[var(--shadow-modal)] max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                Subir archivo .txt o .srt
+                Subir archivo .pdf, .txt o .srt
               </h2>
               <button
                 type="button"
@@ -1032,17 +1036,17 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                   htmlFor="file-upload-input"
                   className="block text-xs font-medium text-[var(--text-muted)] mb-1"
                 >
-                  Archivo de texto o subtítulos (máx. 2 MB)
+                  Archivo PDF (máx. 10 MB), texto o subtítulos (máx. 2 MB)
                 </label>
                 <input
                   id="file-upload-input"
                   type="file"
-                  accept=".txt,.srt,text/plain"
+                  accept=".pdf,.txt,.srt,application/pdf,text/plain"
                   onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
                   className="w-full text-sm text-[var(--text-secondary)] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-[var(--accent-soft-bg)] file:text-[var(--accent-text)] file:text-xs file:font-medium"
                 />
                 <p className="text-xs text-[var(--text-muted)] mt-1">
-                  En archivos .srt se eliminan automáticamente marcas de tiempo, numeración y etiquetas HTML.
+                  Los PDFs largos y artículos se limpian y curan automáticamente con Google AI Studio (si tienes clave configurada) y en .srt se eliminan marcas de tiempo y etiquetas HTML.
                 </p>
               </div>
 

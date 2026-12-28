@@ -2,6 +2,11 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+import {
+  cleanEncyclopedicPlainText,
+  cleanWikipediaHtml,
+  isWikipediaUrl,
+} from '@/lib/textCurator';
 
 export interface ImportedArticle {
   title: string;
@@ -15,7 +20,7 @@ export interface ImportedArticle {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_HTML_BYTES = 3 * 1024 * 1024; // 3 MB
 const MAX_REDIRECTS = 5;
-const MAX_ARTICLE_CHARS = 120_000;
+const MAX_ARTICLE_CHARS = 400_000;
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
@@ -212,6 +217,11 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Importe
     document.querySelectorAll(selector).forEach((el) => el.remove());
   }
 
+  const isWiki = isWikipediaUrl(sourceUrl);
+  if (isWiki) {
+    cleanWikipediaHtml(document as unknown as Document);
+  }
+
   const reader = new Readability(document as unknown as Document, {
     charThreshold: 120,
   });
@@ -237,7 +247,10 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Importe
     )
     .filter((p) => p.length > 0);
 
-  const body = paragraphs.join('\n\n').slice(0, MAX_ARTICLE_CHARS).trim();
+  const rawBody = paragraphs.join('\n\n').slice(0, MAX_ARTICLE_CHARS).trim();
+  const body = isWiki
+    ? cleanEncyclopedicPlainText(rawBody).slice(0, MAX_ARTICLE_CHARS).trim()
+    : rawBody;
 
   if (!body || body.length < 40) {
     throw new UrlImportError(

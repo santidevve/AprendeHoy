@@ -12,7 +12,7 @@ import { CEFR_LEVELS, TEXT_SOURCES, type CefrLevel, type TextSource } from '@/ty
 
 const createTextSchema = z.object({
   title: z.string().trim().min(2, 'El título debe tener al menos 2 caracteres.').max(180),
-  body: z.string().trim().min(20, 'El texto debe tener al menos 20 caracteres.').max(120_000),
+  body: z.string().trim().min(20, 'El texto debe tener al menos 20 caracteres.').max(400_000),
   level: z.enum(CEFR_LEVELS),
   source: z.enum(TEXT_SOURCES).default('manual'),
   sourceUrl: z.string().url().nullable().optional(),

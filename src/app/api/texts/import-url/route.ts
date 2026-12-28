@@ -4,13 +4,19 @@ import { handleApiError, requireApiUser } from '@/lib/apiHelpers';
 import { createText, getProfileAndActiveLanguage } from '@/lib/data/repository';
 import { detectLanguage } from '@/lib/languageDetector';
 import { enforceDailyRateLimit } from '@/lib/rateLimit';
+import { curateImportedText } from '@/lib/textCurator';
 import { countWords } from '@/lib/tokenizer';
 import { importArticleFromUrl } from '@/lib/urlImporter';
+import { resolveUserAiConfig } from '@/lib/userAiConfig';
 import { CEFR_LEVELS } from '@/types/domain';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 const importUrlSchema = z.object({
   url: z.string().trim().min(4, 'Ingresa una URL válida.'),
   save: z.boolean().optional().default(false),
+  curate: z.boolean().optional().default(true),
   level: z.enum(CEFR_LEVELS).optional(),
   languageId: z.number().int().positive().optional(),
 });
@@ -23,7 +29,29 @@ export async function POST(request: Request) {
     const payload = importUrlSchema.parse(await request.json());
     await enforceDailyRateLimit(auth.user.id, 'url_imports');
 
-    const article = await importArticleFromUrl(payload.url);
+    const rawArticle = await importArticleFromUrl(payload.url);
+
+    let article = rawArticle;
+    let curatedBy: 'gemini' | 'openai_compatible' | 'heuristic' | 'none' = 'none';
+
+    if (payload.curate) {
+      const aiConfig = await resolveUserAiConfig(auth.user.id, auth.user.email);
+      const curated = await curateImportedText({
+        title: rawArticle.title,
+        body: rawArticle.body,
+        sourceUrl: rawArticle.sourceUrl,
+        sourceKind: 'url',
+        aiConfig,
+      });
+      article = {
+        ...rawArticle,
+        title: curated.title,
+        body: curated.body,
+        excerpt: curated.body.slice(0, 200).replace(/\s+/g, ' '),
+      };
+      curatedBy = curated.curatedBy;
+    }
+
     const { activeLanguage, languages } = await getProfileAndActiveLanguage(auth.user.id);
     const targetLang =
       (payload.languageId
@@ -58,6 +86,7 @@ export async function POST(request: Request) {
           article,
           text: created,
           wordCount,
+          curatedBy,
           detectedLanguage: detected,
           detectedLanguageId: detectedRow?.id ?? null,
         },
@@ -68,6 +97,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       article,
       wordCount,
+      curatedBy,
       detectedLanguage: detected,
       detectedLanguageId: detectedRow?.id ?? null,
     });
