@@ -577,23 +577,23 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
             Lecturas
           </h1>
-          <p className="text-sm text-[var(--text-muted)] mt-0.5">
-            Importa artículos (incluye Wikipedia limpia con IA), sube .pdf / .txt / .srt o pega tu propio texto
+          <p className="text-sm text-[var(--text-muted)]">
+            Importa artículos web, sube .pdf / .txt / .srt o pega tu propio texto para leer con audio.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => openModal('url')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold shadow-xs transition-colors"
           >
             <Link2 className="w-4 h-4" aria-hidden="true" />
             <span>Importar URL</span>
@@ -602,28 +602,28 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
           <button
             type="button"
             onClick={() => openModal('file')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
           >
-            <FileUp className="w-4 h-4" aria-hidden="true" />
-            <span>Subir .pdf / .txt / .srt</span>
+            <FileUp className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <span>Subir archivo</span>
           </button>
 
           <button
             type="button"
             onClick={() => openModal('manual')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
           >
-            <FileText className="w-4 h-4" aria-hidden="true" />
+            <FileText className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
             <span>Pegar texto</span>
           </button>
         </div>
       </header>
 
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="surface-card p-3 sm:p-4 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
           <Search
-            className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2"
+            className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
             aria-hidden="true"
           />
           <input
@@ -632,7 +632,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar lectura por título o contenido..."
             aria-label="Buscar lectura por título o contenido"
-            className="w-full pl-9 pr-3.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30 focus:border-[#F97316]"
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
           />
         </div>
 
@@ -640,7 +640,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
           value={levelFilter}
           onChange={(e) => setLevelFilter(e.target.value)}
           aria-label="Filtrar por nivel"
-          className="px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+          className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
         >
           <option value="ALL">Nivel: Todos</option>
           {CEFR_LEVELS.map((lvl) => (
@@ -654,21 +654,21 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value)}
           aria-label="Filtrar por origen"
-          className="px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+          className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
         >
           <option value="ALL">Origen: Todos</option>
           <option value="url">URL</option>
-          <option value="file">Archivo (.txt/.srt)</option>
+          <option value="file">Archivo (.pdf/.txt/.srt)</option>
           <option value="manual">Manual</option>
         </select>
 
         <button
           type="button"
           onClick={() => setShowAllLanguages((prev) => !prev)}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
             showAllLanguages
               ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
-              : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
           }`}
         >
           <Globe className="w-3.5 h-3.5" aria-hidden="true" />
@@ -678,26 +678,26 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
 
       {/* Readings Grid */}
       {filteredTexts.length === 0 ? (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-10 text-center space-y-3">
-          <BookOpen className="w-8 h-8 mx-auto text-[var(--text-faint)]" aria-hidden="true" />
-          <p className="text-sm font-medium text-[var(--text-primary)]">
+        <div className="surface-card p-12 text-center space-y-3">
+          <BookOpen className="w-9 h-9 mx-auto text-[var(--text-faint)]" aria-hidden="true" />
+          <p className="text-base font-semibold text-[var(--text-primary)]">
             No se encontraron lecturas con estos filtros.
           </p>
-          <p className="text-xs text-[var(--text-muted)]">
-            Prueba importando una URL, subiendo un archivo .srt/.txt o mostrando todos los idiomas.
+          <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
+            Prueba importando una URL, subiendo un archivo o activando todos los idiomas.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredTexts.map((text) => (
             <div
               key={text.id}
-              className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4"
+              className="surface-card-interactive p-6 flex flex-col justify-between gap-5"
             >
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span
-                    className={`px-2 py-0.5 rounded-full font-medium ${
+                    className={`px-2.5 py-0.5 rounded-full font-medium ${
                       text.source === 'url'
                         ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]'
                         : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
@@ -705,33 +705,37 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                   >
                     {SOURCE_LABELS[text.source]}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-medium">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold">
                     {text.level}
                   </span>
                   {showAllLanguages && (
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
                       {text.languageName}
                     </span>
                   )}
-                  <span className="text-[var(--text-muted)]">{text.estimatedMinutes} min</span>
                   <span className="ml-auto inline-flex items-center gap-1">
                     {text.audio_status === 'ready' ? (
-                      <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-medium">
+                      <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-semibold">
                         <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Audio
                       </span>
                     ) : (
-                      <span className="text-[var(--text-faint)]">Sin audio</span>
+                      <span className="text-[var(--text-faint)]">{text.estimatedMinutes} min</span>
                     )}
                   </span>
                 </div>
 
-                <h2
-                  dir={text.isRtl ? 'rtl' : 'ltr'}
-                  className="font-semibold text-[var(--text-primary)] leading-snug line-clamp-2"
+                <Link
+                  href={`/texts/${text.id}`}
+                  className="block group"
                 >
-                  {text.title}
-                </h2>
+                  <h2
+                    dir={text.isRtl ? 'rtl' : 'ltr'}
+                    className="font-reader text-lg font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-text)] leading-snug line-clamp-2 transition-colors"
+                  >
+                    {text.title}
+                  </h2>
+                </Link>
 
                 {text.source_url && (
                   <p className="text-xs text-[var(--text-muted)] truncate">
@@ -740,32 +744,34 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
                 )}
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
                   <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
                     <div
-                      className="h-full bg-[#F97316]"
+                      className="h-full bg-[var(--accent-primary)] rounded-full transition-all"
                       style={{ width: `${text.knownPercentage}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-1">
+                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2 tabular-nums">
                     <span>{text.knownPercentage}% conocidas</span>
-                    <span>{text.word_count} palabras</span>
+                    <span>
+                      {text.word_count} pal. · {text.estimatedMinutes} min
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <Link
                     href={`/texts/${text.id}`}
-                    className="flex-1 text-center py-2 rounded-lg border border-[var(--border-default)] hover:border-[#F97316] hover:text-[var(--accent-text)] text-sm font-medium text-[var(--text-primary)] transition-colors"
+                    className="flex-1 text-center py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-primary)] text-[var(--text-primary)] hover:text-white text-sm font-semibold transition-colors"
                   >
-                    Leer
+                    Abrir lectura
                   </Link>
                   <button
                     type="button"
                     onClick={() => handleDelete(text.id, text.title)}
                     aria-label={`Eliminar ${text.title}`}
-                    className="p-2 rounded-lg border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--state-error-bg)] hover:text-[var(--state-error-text)] hover:border-[var(--state-error-border)] transition-colors"
+                    className="p-2.5 rounded-xl border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--state-error-bg)] hover:text-[var(--state-error-text)] hover:border-[var(--state-error-border)] transition-colors"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>

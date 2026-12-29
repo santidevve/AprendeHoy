@@ -161,20 +161,20 @@ export function SettingsClient({
   };
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+    <div className="space-y-8 max-w-2xl">
+      <header className="space-y-1">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
           Configuración
         </h1>
-        <p className="text-sm text-[var(--text-muted)] mt-0.5">
-          Idiomas, meta diaria, voz neuronal MS Edge TTS, tema y respaldo de vocabulario
+        <p className="text-sm text-[var(--text-muted)]">
+          Idiomas, meta diaria, voz neuronal MS Edge TTS, apariencia y exportación de tarjetas.
         </p>
       </header>
 
       {/* Main Language & TTS Form */}
       <form
         onSubmit={handleSave}
-        className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 space-y-5 shadow-[var(--shadow-card)]"
+        className="surface-card p-6 sm:p-7 space-y-6"
       >
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Perfil, idiomas y narración TTS

@@ -55,6 +55,25 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = DICT_TIMEOUT_MS)
   }
 }
 
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function parseMyMemoryTranslation(
   data: MyMemoryResponse | null,
   originalTerm: string
@@ -62,7 +81,8 @@ export function parseMyMemoryTranslation(
   if (!data || data.responseStatus === 403 || data.responseStatus === 429) {
     return null;
   }
-  const direct = data.responseData?.translatedText?.trim();
+  const rawDirect = data.responseData?.translatedText?.trim();
+  const direct = rawDirect ? decodeHtmlEntities(rawDirect) : undefined;
   if (
     direct &&
     !direct.toUpperCase().startsWith('MYMEMORY WARNING') &&
@@ -78,7 +98,7 @@ export function parseMyMemoryTranslation(
         m.translation.trim().length > 0 &&
         !m.translation.toUpperCase().startsWith('MYMEMORY WARNING')
     );
-    if (best?.translation) return best.translation.trim();
+    if (best?.translation) return decodeHtmlEntities(best.translation);
   }
 
   return direct && !direct.toUpperCase().startsWith('MYMEMORY WARNING') ? direct : null;

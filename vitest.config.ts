@@ -10,6 +10,11 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     exclude: ["node_modules/**", "tests/e2e/**", ".next/**"],
     passWithNoTests: true,
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
+      SUPABASE_SERVICE_ROLE_KEY: "",
+    },
   },
   resolve: {
     alias: {

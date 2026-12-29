@@ -6,6 +6,7 @@ import type {
   ProfileRow,
   ReviewLogRow,
   Sm2Quality,
+  StoredAudioTimings,
   TextRow,
   TextSource,
   ThemeMode,
@@ -113,6 +114,8 @@ export interface VocabMapEntry {
   normalizedTerm: string;
   displayTerm: string;
   status: VocabStatus;
+  masteryLevel?: 1 | 2 | 3 | 4 | 5;
+  customTranslation?: string | null;
   customNote: string | null;
   translation: string;
   phonetic: string | null;
@@ -122,6 +125,7 @@ export interface VocabMapEntry {
   source: VocabularySource;
   easeFactor?: number;
   intervalDays?: number;
+  repetitions?: number;
 }
 
 export interface DueReviewCard {
@@ -139,6 +143,7 @@ export interface DueReviewCard {
   example: string | null;
   customNote: string | null;
   status: VocabStatus;
+  masteryLevel?: 1 | 2 | 3 | 4 | 5;
   easeFactor: number;
   intervalDays: number;
   repetitions: number;
@@ -250,6 +255,7 @@ export interface UpdateTextInput {
   audioStatus?: AudioStatus;
   audioPath?: string | null;
   audioDurationSeconds?: number | null;
+  audioTimings?: StoredAudioTimings | null;
 }
 
 export interface ExternalTermPayload {
@@ -284,6 +290,7 @@ export interface UpsertVocabStatusInput {
   targetLangCode?: string;
   translation?: string;
   status: VocabStatus;
+  masteryLevel?: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface UpdateVocabNoteInput {
@@ -313,6 +320,7 @@ export interface SubmitReviewInput {
   nextReviewAt: string;
   isCorrect: boolean;
   newStatus?: VocabStatus;
+  masteryLevel?: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface SubmitReviewResult {

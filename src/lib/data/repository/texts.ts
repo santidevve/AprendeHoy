@@ -435,6 +435,9 @@ export async function updateText(
     if (input.audioDurationSeconds !== undefined) {
       found.audio_duration_seconds = input.audioDurationSeconds;
     }
+    if (input.audioTimings !== undefined) {
+      found.audio_timings = input.audioTimings;
+    }
     found.updated_at = new Date().toISOString();
     return { ...found };
   }
@@ -453,6 +456,9 @@ export async function updateText(
   if (input.audioPath !== undefined) patch.audio_path = input.audioPath;
   if (input.audioDurationSeconds !== undefined) {
     patch.audio_duration_seconds = input.audioDurationSeconds;
+  }
+  if (input.audioTimings !== undefined) {
+    patch.audio_timings = input.audioTimings;
   }
 
   const supabase = await createClient();
@@ -502,9 +508,12 @@ export async function deleteText(
   const audioPath = (existing as { id: string; audio_path: string | null })
     .audio_path;
 
-  if (audioPath && isSupabaseAdminConfigured()) {
+  if (audioPath) {
     try {
-      await createAdminClient().storage.from("tts-audio").remove([audioPath]);
+      const storageClient = isSupabaseAdminConfigured()
+        ? createAdminClient()
+        : supabase;
+      await storageClient.storage.from("tts-audio").remove([audioPath]);
     } catch {
       // Do not block DB row deletion if Storage cleanup fails
     }
@@ -527,7 +536,8 @@ export async function saveTextAudio(
   userId: string,
   textId: string,
   mp3Buffer: Buffer,
-  durationSeconds: number
+  durationSeconds: number,
+  audioTimings?: TextRow["audio_timings"]
 ): Promise<{ audioPath: string; durationSeconds: number; signedUrl: string }> {
   const existing = await getTextById(userId, textId);
   if (!existing) {
@@ -544,6 +554,7 @@ export async function saveTextAudio(
       audioPath,
       audioStatus: "ready",
       audioDurationSeconds: roundedDuration,
+      ...(audioTimings !== undefined ? { audioTimings } : {}),
     });
     return {
       audioPath,
@@ -571,6 +582,7 @@ export async function saveTextAudio(
     audioPath,
     audioStatus: "ready",
     audioDurationSeconds: roundedDuration,
+    ...(audioTimings !== undefined ? { audioTimings } : {}),
   });
 
   const { data: signedData } = await storageClient.storage
@@ -596,9 +608,11 @@ export async function getTextAudioBuffer(
     return getDemoStore().audioBuffers.get(text.audio_path) ?? null;
   }
 
-  if (!isSupabaseAdminConfigured()) return null;
-  const { data, error } = await createAdminClient()
-    .storage.from("tts-audio")
+  const storageClient = isSupabaseAdminConfigured()
+    ? createAdminClient()
+    : await createClient();
+  const { data, error } = await storageClient.storage
+    .from("tts-audio")
     .download(text.audio_path);
 
   if (error || !data) return null;
@@ -620,9 +634,11 @@ export async function getTextAudioSignedUrl(
     return `/api/texts/${textId}/audio?t=${Date.now()}`;
   }
 
-  if (!isSupabaseAdminConfigured()) return null;
-  const { data, error } = await createAdminClient()
-    .storage.from("tts-audio")
+  const storageClient = isSupabaseAdminConfigured()
+    ? createAdminClient()
+    : await createClient();
+  const { data, error } = await storageClient.storage
+    .from("tts-audio")
     .createSignedUrl(text.audio_path, expiresInSeconds);
 
   if (error || !data?.signedUrl) return null;

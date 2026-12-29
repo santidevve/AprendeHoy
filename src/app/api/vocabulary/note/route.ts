@@ -5,8 +5,8 @@ import { updateUserVocabularyNote } from '@/lib/data/repository';
 
 const noteSchema = z.object({
   vocabularyTermId: z.string().uuid('Identificador de palabra inválido.'),
-  customNote: z.string().max(500).default(''),
-  manualTranslation: z.string().trim().max(200).optional(),
+  customNote: z.string().max(1000).default(''),
+  manualTranslation: z.string().trim().max(300).optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -23,7 +23,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    return NextResponse.json({ userVocabulary: updated });
+    return NextResponse.json({
+      userVocabulary: updated,
+      customTranslation: updated.custom_translation ?? null,
+    });
   } catch (error) {
     return handleApiError(error, 'Error al guardar la edición manual.');
   }

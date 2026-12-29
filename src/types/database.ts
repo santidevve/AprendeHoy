@@ -54,6 +54,24 @@ export interface UserLanguageRow {
   updated_at: string;
 }
 
+/** Serialized sentence & word audio timings stored on texts.audio_timings */
+export interface StoredAudioTimings {
+  timings: Array<{
+    index: number;
+    text: string;
+    startMs: number;
+    endMs: number;
+  }>;
+  timingsSource: "exact" | "estimated";
+  wordTimings?: Array<{
+    index: number;
+    text: string;
+    startMs: number;
+    endMs: number;
+  }>;
+  wordTimingsSource?: "exact" | "estimated";
+}
+
 /** 4. public.texts */
 export interface TextRow {
   id: string;
@@ -68,6 +86,7 @@ export interface TextRow {
   audio_path: string | null;
   audio_status: AudioStatus;
   audio_duration_seconds: number | null;
+  audio_timings?: StoredAudioTimings | null;
   last_read_progress: number;
   last_read_at: string | null;
   created_at: string;
@@ -97,6 +116,8 @@ export interface UserVocabularyRow {
   user_id: string;
   vocabulary_term_id: string;
   status: VocabStatus;
+  mastery_level?: number | null;
+  custom_translation?: string | null;
   custom_note: string | null;
   ease_factor: number;
   interval_days: number;

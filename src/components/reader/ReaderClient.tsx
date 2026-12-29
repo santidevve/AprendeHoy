@@ -4,17 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  BookmarkCheck,
+  BookmarkPlus,
   Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Languages,
+  Layers,
   Loader2,
   Maximize2,
-  Mic,
   Minimize2,
   Pencil,
   Play,
-  RefreshCw,
   Sparkles,
   Volume2,
   X,
@@ -83,18 +85,6 @@ const SPEECH_LOCALES: Record<string, string> = {
   es: 'es-ES',
 };
 
-const STATUS_LABELS: Record<VocabStatus, string> = {
-  new: 'Nueva',
-  learning: 'Aprendiendo',
-  known: 'Conocida',
-};
-
-const TIER_LABELS: Record<'high' | 'medium' | 'low', string> = {
-  high: 'alta',
-  medium: 'media',
-  low: 'baja',
-};
-
 function formatTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds || 0));
   const m = Math.floor(safe / 60);
@@ -110,34 +100,55 @@ export function ReaderClient({
 }: ReaderClientProps) {
   const { focusMode, setFocusMode, setDueCount, setStreakDays } = useAppShell();
   const [prioritize, setPrioritize] = useState(true);
+  const [showKeywordsPanel, setShowKeywordsPanel] = useState(false);
   const [vocabMap, setVocabMap] =
     useState<Record<string, VocabMapEntry>>(initialVocabMap);
-  const [fontSize, setFontSize] = useState(19);
-  const initialFirstKey = Object.keys(initialVocabMap)[0] ?? null;
-  const initialFirstEntry = initialFirstKey
-    ? initialVocabMap[initialFirstKey] ?? null
-    : null;
-  const [selectedNormalized, setSelectedNormalized] = useState<string | null>(
-    initialFirstKey
-  );
-  const [selectedEntry, setSelectedEntry] = useState<VocabMapEntry | null>(
-    initialFirstEntry
-  );
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [statusSaving, setStatusSaving] = useState(false);
+  const vocabMapRef = useRef<Record<string, VocabMapEntry>>(initialVocabMap);
+  useEffect(() => {
+    vocabMapRef.current = vocabMap;
+  }, [vocabMap]);
 
-  // Floating 1–5 mastery menu & local nuance map synced with canonical status
-  const masteryStorageKey = `vocaverso:mastery:${text.language_id}`;
-  const [masteryOverrides, setMasteryOverrides] = useState<Record<string, MasteryLevel>>({});
-  const [floatingMenu, setFloatingMenu] = useState<{
-    normalizedTerm: string;
-    displayTerm: string;
-    top: number;
-    left: number;
+  const [fontSize, setFontSize] = useState(20);
+  const [selectedNormalized, setSelectedNormalized] = useState<string | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<VocabMapEntry | null>(null);
+  const [selectedWordMeta, setSelectedWordMeta] = useState<{
     globalWordIndex?: number;
     contextSentence?: string;
   } | null>(null);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [actionToast, setActionToast] = useState<{
+    text: string;
+    tone: 'success' | 'error';
+  } | null>(null);
+  const lookupSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setActionToast({ text: message, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setActionToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Local override map synced with DB masteryLevel
+  const masteryStorageKey = `vocaverso:mastery:${text.language_id}`;
+  const [masteryOverrides, setMasteryOverrides] = useState<Record<string, MasteryLevel>>({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -157,60 +168,40 @@ export function ReaderClient({
 
   const getWordMasteryLevel = useCallback(
     (normalized: string, fallbackStatus: VocabStatus = 'new'): MasteryLevel => {
+      const entry = vocabMap[normalized];
+      if (entry?.masteryLevel && entry.masteryLevel >= 1 && entry.masteryLevel <= 5) {
+        return entry.masteryLevel;
+      }
       const override = masteryOverrides[normalized];
       if (override && override >= 1 && override <= 5) return override;
-      return deriveMasteryLevel({ status: fallbackStatus });
+      return deriveMasteryLevel({
+        status: entry?.status ?? fallbackStatus,
+        repetitions: entry?.repetitions,
+        interval_days: entry?.intervalDays,
+      });
     },
-    [masteryOverrides]
+    [vocabMap, masteryOverrides]
   );
 
-  // Phrase / sentence selection floating popover (no scroll-up required)
+  // Phrase / sentence selection floating popover
   const [selectedPhrase, setSelectedPhrase] = useState<{
     phrase: string;
     context: string;
     top: number;
     left: number;
     loading?: boolean;
+    savingCard?: boolean;
+    savedToCards?: boolean;
     translation?: string;
     explanation?: string | null;
     error?: string | null;
   } | null>(null);
 
-  // Word hover definition preview (450ms dwell on desktop fine pointers)
-  const [hoverPreview, setHoverPreview] = useState<{
-    normalizedTerm: string;
-    displayTerm: string;
-    top: number;
-    left: number;
-    loading: boolean;
-    translation?: string;
-    phonetic?: string | null;
-    partOfSpeech?: string | null;
-    explanation?: string | null;
-  } | null>(null);
-  const hoverTimerRef = useRef<number | null>(null);
-  const hoverCacheRef = useRef<
-    Map<
-      string,
-      {
-        translation: string;
-        phonetic: string | null;
-        partOfSpeech: string | null;
-        explanation: string | null;
-      }
-    >
-  >(new Map());
-
   // Manual translation & note editing
   const [editingManual, setEditingManual] = useState(false);
-  const [manualTranslation, setManualTranslation] = useState(
-    initialFirstEntry?.translation ?? ''
-  );
-  const [customNote, setCustomNote] = useState(
-    initialFirstEntry?.customNote ?? ''
-  );
+  const [manualTranslation, setManualTranslation] = useState('');
+  const [customNote, setCustomNote] = useState('');
   const [savingNote, setSavingNote] = useState(false);
-  const [noteSavedFlash, setNoteSavedFlash] = useState(false);
 
   // MS Edge TTS Audio Player state
   const voices = useMemo(
@@ -229,7 +220,7 @@ export function ReaderClient({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [browserSpeechActive, setBrowserSpeechActive] = useState(false);
 
-  // LingQ-style reading modes: default 'page' as confirmed by user
+  // Reading modes: default 'page'
   const readerModeStorageKey = 'vocaverso:readerMode';
   const timingsStorageKey = `vocaverso:timings:${text.id}`;
   const [readingMode, setReadingMode] = useState<ReadingMode>('page');
@@ -237,10 +228,20 @@ export function ReaderClient({
   const [currentSentenceIdx, setCurrentSentenceIdx] = useState(0);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [exactTimings, setExactTimings] = useState<SentenceTiming[]>([]);
-  const [timingsSource, setTimingsSource] = useState<'exact' | 'estimated'>('estimated');
-  const [exactWordTimings, setExactWordTimings] = useState<WordTiming[]>([]);
-  const [wordTimingsSource, setWordTimingsSource] = useState<'exact' | 'estimated'>('estimated');
+
+  // Initialize timings directly from DB (text.audio_timings) when available!
+  const [exactTimings, setExactTimings] = useState<SentenceTiming[]>(() =>
+    Array.isArray(text.audio_timings?.timings) ? text.audio_timings.timings : []
+  );
+  const [timingsSource, setTimingsSource] = useState<'exact' | 'estimated'>(() =>
+    text.audio_timings?.timingsSource === 'exact' ? 'exact' : 'estimated'
+  );
+  const [exactWordTimings, setExactWordTimings] = useState<WordTiming[]>(() =>
+    Array.isArray(text.audio_timings?.wordTimings) ? text.audio_timings.wordTimings : []
+  );
+  const [wordTimingsSource, setWordTimingsSource] = useState<'exact' | 'estimated'>(() =>
+    text.audio_timings?.wordTimingsSource === 'exact' ? 'exact' : 'estimated'
+  );
   const [activeWordIndex, setActiveWordIndex] = useState<number>(-1);
   const lastWordIdxRef = useRef<number>(-1);
   const [inlineSentenceTranslation, setInlineSentenceTranslation] = useState<{
@@ -258,27 +259,31 @@ export function ReaderClient({
         if (storedMode === 'scroll' || storedMode === 'page' || storedMode === 'sentence') {
           setReadingMode(storedMode);
         }
-        const raw = window.localStorage.getItem(timingsStorageKey);
-        if (!raw) return;
-        const parsed = JSON.parse(raw) as {
-          timings?: SentenceTiming[];
-          source?: 'exact' | 'estimated';
-          wordTimings?: WordTiming[];
-          wordSource?: 'exact' | 'estimated';
-        };
-        if (Array.isArray(parsed?.timings) && parsed.timings.length > 0) {
-          setExactTimings(parsed.timings);
-          setTimingsSource(parsed.source === 'exact' ? 'exact' : 'estimated');
-        }
-        if (Array.isArray(parsed?.wordTimings) && parsed.wordTimings.length > 0) {
-          setExactWordTimings(parsed.wordTimings);
-          setWordTimingsSource(parsed.wordSource === 'exact' ? 'exact' : 'estimated');
+        // Only fall back to localStorage timings if DB had none
+        if (exactTimings.length === 0) {
+          const raw = window.localStorage.getItem(timingsStorageKey);
+          if (!raw) return;
+          const parsed = JSON.parse(raw) as {
+            timings?: SentenceTiming[];
+            source?: 'exact' | 'estimated';
+            wordTimings?: WordTiming[];
+            wordSource?: 'exact' | 'estimated';
+          };
+          if (Array.isArray(parsed?.timings) && parsed.timings.length > 0) {
+            setExactTimings(parsed.timings);
+            setTimingsSource(parsed.source === 'exact' ? 'exact' : 'estimated');
+          }
+          if (Array.isArray(parsed?.wordTimings) && parsed.wordTimings.length > 0) {
+            setExactWordTimings(parsed.wordTimings);
+            setWordTimingsSource(parsed.wordSource === 'exact' ? 'exact' : 'estimated');
+          }
         }
       } catch {
         // Ignore storage errors
       }
     }, 0);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readerModeStorageKey, timingsStorageKey]);
 
   const activeTimings = useMemo<SentenceTiming[]>(() => {
@@ -292,7 +297,6 @@ export function ReaderClient({
     return estimateWordTimings(activeTimings);
   }, [exactWordTimings, activeTimings]);
 
-  // Unified sentence list for Sentence Mode (exact/estimated timings if available, else text split)
   const sentenceItems = useMemo<SentenceTiming[]>(() => {
     if (activeTimings.length > 0) return activeTimings;
     return estimateSentenceTimings(text.body, Math.max(10, text.word_count * 0.45));
@@ -315,7 +319,7 @@ export function ReaderClient({
   const articleRef = useRef<HTMLElement | null>(null);
   const maxScrollPctRef = useRef(text.last_read_progress || 0);
 
-  // High-precision (~16ms) word-by-word highlight loop while audio plays
+  // High-precision (~16ms) word-by-word karaoke highlight loop while audio plays
   useEffect(() => {
     if (!isPlaying || audioStatus !== 'ready' || activeWordTimings.length === 0) {
       return;
@@ -346,7 +350,6 @@ export function ReaderClient({
     }));
   }, [text.body, text.languageCode]);
 
-  // Map each paragraph index to its starting global word count for exact karaoke sync
   const paragraphWordOffsets = useMemo(() => {
     const offsets: number[] = [];
     let cursor = 0;
@@ -359,7 +362,6 @@ export function ReaderClient({
     return offsets;
   }, [paragraphs]);
 
-  // Map each sentence item to its starting global word index for Sentence Mode sync
   const sentenceWordOffsets = useMemo(() => {
     const offsets: number[] = [];
     let cursor = 0;
@@ -391,7 +393,6 @@ export function ReaderClient({
 
   const handleReadingModeChange = useCallback(
     (mode: ReadingMode) => {
-      // Keep the user view aligned with the current audio spot when switching modes
       if (audioStatus === 'ready' && activeTimings.length > 0) {
         if (mode === 'page') {
           setCurrentPage(audioPageIndex);
@@ -401,9 +402,7 @@ export function ReaderClient({
         }
       }
       setReadingMode(mode);
-      setFloatingMenu(null);
       setSelectedPhrase(null);
-      setHoverPreview(null);
       try {
         window.localStorage.setItem(readerModeStorageKey, mode);
       } catch {
@@ -413,7 +412,6 @@ export function ReaderClient({
     [readerModeStorageKey, audioStatus, activeTimings.length, audioPageIndex, activeSentenceIndex]
   );
 
-  // Lesson vocabulary counts for compact progress bar
   const lessonStats = useMemo(() => {
     const seen = new Set<string>();
     let newCount = 0;
@@ -445,7 +443,7 @@ export function ReaderClient({
         body: text.body,
         languageCode: text.languageCode,
         vocabMap,
-        limit: 8,
+        limit: 10,
       }),
     [text.body, text.languageCode, vocabMap]
   );
@@ -458,7 +456,6 @@ export function ReaderClient({
     [rankedWords]
   );
 
-  // Cleanup browser speech on unmount
   useEffect(() => {
     return () => {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -467,7 +464,17 @@ export function ReaderClient({
     };
   }, []);
 
-  // Track scroll progress for heartbeat
+  // Track reading progress for heartbeat (works across Page, Sentence, and Scroll modes)
+  useEffect(() => {
+    if (readingMode === 'page') {
+      const pct = Math.round(((safeCurrentPage + 1) / totalPages) * 100);
+      if (pct > maxScrollPctRef.current) maxScrollPctRef.current = pct;
+    } else if (readingMode === 'sentence') {
+      const pct = Math.round(((safeSentenceIdx + 1) / totalSentences) * 100);
+      if (pct > maxScrollPctRef.current) maxScrollPctRef.current = pct;
+    }
+  }, [readingMode, safeCurrentPage, totalPages, safeSentenceIdx, totalSentences]);
+
   useEffect(() => {
     const onScroll = () => {
       const docHeight =
@@ -509,26 +516,57 @@ export function ReaderClient({
     return () => clearInterval(interval);
   }, [text.id, setStreakDays]);
 
+  // Race-safe word lookup: never skips empty translations and never overwrites newer clicks
   const handleLookup = useCallback(
-    async (rawTerm: string, contextSentence?: string) => {
+    async (
+      rawTerm: string,
+      contextSentence?: string,
+      wordMeta?: { globalWordIndex?: number }
+    ) => {
       const norm = normalizeTerm(rawTerm, text.languageCode);
       if (!norm) return;
 
+      const reqId = ++lookupSeqRef.current;
       setSelectedNormalized(norm);
+      setSelectedWordMeta({
+        globalWordIndex: wordMeta?.globalWordIndex,
+        contextSentence,
+      });
       setEditingManual(false);
       setLookupError(null);
       setSelectedPhrase(null);
+      setMobileInspectorOpen(true);
 
-      // Instant local cache hit if already in vocabMap
-      const existing = vocabMap[norm];
-      if (existing) {
+      // Instant local cache hit ONLY when we already have a non-empty translation
+      const existing = vocabMapRef.current[norm];
+      if (existing && existing.translation.trim().length > 0) {
         setSelectedEntry(existing);
         setManualTranslation(existing.translation);
         setCustomNote(existing.customNote ?? '');
+        setLookupLoading(false);
         return;
       }
 
+      // Show optimistic placeholder with displayTerm immediately while translating
+      setSelectedEntry(
+        existing ?? {
+          userVocabularyId: '',
+          vocabularyTermId: '',
+          normalizedTerm: norm,
+          displayTerm: rawTerm.trim(),
+          status: 'new',
+          masteryLevel: 1,
+          customNote: null,
+          translation: '',
+          phonetic: null,
+          partOfSpeech: null,
+          explanation: null,
+          example: contextSentence ?? null,
+          source: 'mymemory',
+        }
+      );
       setLookupLoading(true);
+
       try {
         const res = await fetch('/api/vocabulary/lookup', {
           method: 'POST',
@@ -540,24 +578,54 @@ export function ReaderClient({
           }),
         });
         const data = await res.json();
+        if (reqId !== lookupSeqRef.current) return;
+
         if (!res.ok) {
           setLookupError(data.error || 'No se pudo consultar la traducción.');
           return;
         }
 
+        // Preserve any concurrent mastery/status update made while lookup was in flight
+        const latestLocal = vocabMapRef.current[norm];
+        const resolvedStatus: VocabStatus =
+          latestLocal?.status ?? data.userVocabulary?.status ?? 'new';
+        const resolvedMastery = deriveMasteryLevel({
+          mastery_level:
+            latestLocal?.masteryLevel ?? data.userVocabulary?.mastery_level,
+          status: resolvedStatus,
+          repetitions: data.userVocabulary?.repetitions,
+          interval_days: data.userVocabulary?.interval_days,
+        });
+        const resolvedTranslation =
+          latestLocal?.customTranslation?.trim() ||
+          data.userVocabulary?.custom_translation?.trim() ||
+          data.translation ||
+          data.term?.cached_translation ||
+          '';
+
         const entry: VocabMapEntry = {
-          userVocabularyId: data.userVocabulary?.id ?? '',
-          vocabularyTermId: data.term.id,
-          normalizedTerm: data.term.normalized_term,
-          displayTerm: data.term.display_term,
-          status: data.userVocabulary?.status ?? 'new',
-          customNote: data.userVocabulary?.custom_note ?? null,
-          translation: data.term.cached_translation,
-          phonetic: data.term.phonetic,
-          partOfSpeech: data.term.part_of_speech,
-          explanation: data.term.cached_explanation,
-          example: data.term.cached_example,
-          source: data.term.source,
+          userVocabularyId:
+            latestLocal?.userVocabularyId || data.userVocabulary?.id || '',
+          vocabularyTermId: data.term?.id ?? latestLocal?.vocabularyTermId ?? '',
+          normalizedTerm: data.term?.normalized_term ?? norm,
+          displayTerm: data.term?.display_term ?? rawTerm.trim(),
+          status: resolvedStatus,
+          masteryLevel: resolvedMastery,
+          customTranslation:
+            latestLocal?.customTranslation ??
+            data.userVocabulary?.custom_translation ??
+            null,
+          customNote:
+            latestLocal?.customNote ?? data.userVocabulary?.custom_note ?? null,
+          translation: resolvedTranslation,
+          phonetic: data.term?.phonetic ?? null,
+          partOfSpeech: data.term?.part_of_speech ?? null,
+          explanation: data.term?.cached_explanation ?? null,
+          example: data.term?.cached_example ?? contextSentence ?? null,
+          source: data.term?.source ?? 'mymemory',
+          easeFactor: data.userVocabulary?.ease_factor,
+          intervalDays: data.userVocabulary?.interval_days,
+          repetitions: data.userVocabulary?.repetitions,
         };
 
         setSelectedEntry(entry);
@@ -565,18 +633,25 @@ export function ReaderClient({
         setCustomNote(entry.customNote ?? '');
         setVocabMap((prev) => ({ ...prev, [entry.normalizedTerm]: entry }));
       } catch {
+        if (reqId !== lookupSeqRef.current) return;
         setLookupError('Error de conexión al consultar el diccionario.');
       } finally {
-        setLookupLoading(false);
+        if (reqId === lookupSeqRef.current) {
+          setLookupLoading(false);
+        }
       }
     },
-    [text.languageCode, text.language_id, vocabMap]
+    [text.languageCode, text.language_id]
   );
 
   const handleMasteryChange = useCallback(
     async (
       level: MasteryLevel,
-      target?: { normalizedTerm: string; displayTerm: string }
+      target?: {
+        normalizedTerm: string;
+        displayTerm: string;
+        translation?: string;
+      }
     ) => {
       if (statusSaving) return;
       const normalized = target?.normalizedTerm ?? selectedEntry?.normalizedTerm;
@@ -584,24 +659,31 @@ export function ReaderClient({
       if (!normalized || !displayTerm) return;
 
       const existing =
-        vocabMap[normalized] ??
+        vocabMapRef.current[normalized] ??
         (selectedEntry?.normalizedTerm === normalized ? selectedEntry : undefined);
       const nextStatus: VocabStatus = masteryLevelToStatus(level);
+      const incomingTranslation =
+        target?.translation?.trim() || existing?.translation?.trim() || undefined;
+
       setStatusSaving(true);
       try {
         const res = await fetch('/api/vocabulary/status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            vocabularyTermId: existing?.vocabularyTermId,
+            vocabularyTermId: existing?.vocabularyTermId || undefined,
             term: displayTerm,
             languageId: text.language_id,
+            translation: incomingTranslation,
             status: nextStatus,
             masteryLevel: level,
           }),
         });
         const data = await res.json();
-        if (!res.ok) return;
+        if (!res.ok) {
+          showToast(data.error || 'No se pudo guardar en tarjetas.', 'error');
+          return;
+        }
 
         setMasteryOverrides((prev) => {
           const next = { ...prev, [normalized]: level };
@@ -613,27 +695,64 @@ export function ReaderClient({
           return next;
         });
 
+        const resolvedTranslation =
+          data.translation ||
+          data.term?.cached_translation ||
+          existing?.translation ||
+          incomingTranslation ||
+          '';
+
         const updated: VocabMapEntry = {
-          userVocabularyId: data.userVocabulary?.id ?? existing?.userVocabularyId ?? '',
+          userVocabularyId:
+            data.userVocabulary?.id ?? existing?.userVocabularyId ?? '',
           vocabularyTermId: data.term?.id ?? existing?.vocabularyTermId ?? '',
           normalizedTerm: normalized,
-          displayTerm: existing?.displayTerm ?? data.term?.display_term ?? displayTerm,
+          displayTerm:
+            existing?.displayTerm ?? data.term?.display_term ?? displayTerm,
           status: nextStatus,
-          customNote: existing?.customNote ?? data.userVocabulary?.custom_note ?? null,
-          translation: existing?.translation ?? data.term?.cached_translation ?? '',
+          masteryLevel: level,
+          customTranslation:
+            data.userVocabulary?.custom_translation ??
+            existing?.customTranslation ??
+            null,
+          customNote:
+            existing?.customNote ?? data.userVocabulary?.custom_note ?? null,
+          translation: resolvedTranslation,
           phonetic: existing?.phonetic ?? data.term?.phonetic ?? null,
-          partOfSpeech: existing?.partOfSpeech ?? data.term?.part_of_speech ?? null,
-          explanation: existing?.explanation ?? data.term?.cached_explanation ?? null,
+          partOfSpeech:
+            existing?.partOfSpeech ?? data.term?.part_of_speech ?? null,
+          explanation:
+            existing?.explanation ?? data.term?.cached_explanation ?? null,
           example: existing?.example ?? data.term?.cached_example ?? null,
           source: existing?.source ?? data.term?.source ?? 'manual',
+          easeFactor: data.userVocabulary?.ease_factor ?? existing?.easeFactor,
+          intervalDays:
+            data.userVocabulary?.interval_days ?? existing?.intervalDays,
+          repetitions: data.userVocabulary?.repetitions ?? existing?.repetitions,
         };
+
         setVocabMap((prev) => ({ ...prev, [normalized]: updated }));
-        if (selectedNormalized === normalized || selectedEntry?.normalizedTerm === normalized) {
+        if (
+          selectedNormalized === normalized ||
+          selectedEntry?.normalizedTerm === normalized
+        ) {
           setSelectedEntry(updated);
+          setManualTranslation(updated.translation);
+          setCustomNote(updated.customNote ?? '');
         }
         if (typeof data.dueCount === 'number') {
           setDueCount(data.dueCount);
         }
+
+        if (nextStatus === 'learning') {
+          showToast(`«${updated.displayTerm}» guardada en tus tarjetas SRS`);
+        } else if (nextStatus === 'known') {
+          showToast(`«${updated.displayTerm}» marcada como dominada`);
+        } else {
+          showToast(`«${updated.displayTerm}» marcada como nueva`);
+        }
+      } catch {
+        showToast('Error de conexión al guardar la palabra.', 'error');
       } finally {
         setStatusSaving(false);
       }
@@ -642,19 +761,29 @@ export function ReaderClient({
       statusSaving,
       selectedEntry,
       selectedNormalized,
-      vocabMap,
       text.language_id,
       masteryStorageKey,
       setDueCount,
+      showToast,
     ]
   );
 
-  // Keyboard shortcuts: 1-5 for mastery level, Escape to close floating menu
+  // Keyboard shortcuts: 1-5 for mastery level, Escape to close overlays
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && floatingMenu) {
-        setFloatingMenu(null);
-        return;
+      if (event.key === 'Escape') {
+        if (selectedPhrase) {
+          setSelectedPhrase(null);
+          return;
+        }
+        if (mobileInspectorOpen) {
+          setMobileInspectorOpen(false);
+          return;
+        }
+        if (showKeywordsPanel) {
+          setShowKeywordsPanel(false);
+          return;
+        }
       }
       const target = event.target as HTMLElement | null;
       if (
@@ -666,176 +795,81 @@ export function ReaderClient({
       ) {
         return;
       }
-      if (!selectedEntry && !floatingMenu) return;
-      if (['1', '2', '3', '4', '5'].includes(event.key)) {
+      if (selectedEntry && ['1', '2', '3', '4', '5'].includes(event.key)) {
         const level = Number(event.key) as MasteryLevel;
-        void handleMasteryChange(
-          level,
-          floatingMenu
-            ? {
-                normalizedTerm: floatingMenu.normalizedTerm,
-                displayTerm: floatingMenu.displayTerm,
-              }
-            : undefined
-        );
+        void handleMasteryChange(level);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedEntry, floatingMenu, handleMasteryChange]);
+  }, [selectedEntry, selectedPhrase, mobileInspectorOpen, showKeywordsPanel, handleMasteryChange]);
 
   const handleSaveManualEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedEntry || savingNote) return;
+
+    // Ensure the term exists in DB before patching note/custom translation
+    let termId = selectedEntry.vocabularyTermId;
+    if (!termId) {
+      const resLookup = await fetch('/api/vocabulary/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          term: selectedEntry.displayTerm,
+          languageId: text.language_id,
+        }),
+      });
+      if (resLookup.ok) {
+        const d = await resLookup.json();
+        termId = d.term?.id ?? '';
+      }
+    }
+    if (!termId) {
+      showToast('No se pudo guardar la edición manual.', 'error');
+      return;
+    }
+
     setSavingNote(true);
     try {
       const res = await fetch('/api/vocabulary/note', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          vocabularyTermId: selectedEntry.vocabularyTermId,
+          vocabularyTermId: termId,
           customNote: customNote.trim(),
           manualTranslation: manualTranslation.trim() || undefined,
         }),
       });
-      if (!res.ok) return;
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'No se pudo guardar la edición.', 'error');
+        return;
+      }
 
+      const nextTranslation =
+        manualTranslation.trim() || selectedEntry.translation;
       const updated: VocabMapEntry = {
         ...selectedEntry,
-        translation: manualTranslation.trim() || selectedEntry.translation,
+        vocabularyTermId: termId,
+        userVocabularyId:
+          data.userVocabulary?.id ?? selectedEntry.userVocabularyId,
+        translation: nextTranslation,
+        customTranslation: data.customTranslation ?? null,
         customNote: customNote.trim() || null,
-        source:
-          manualTranslation.trim() && manualTranslation.trim() !== selectedEntry.translation
-            ? 'manual'
-            : selectedEntry.source,
+        source: data.customTranslation ? 'manual' : selectedEntry.source,
       };
       setSelectedEntry(updated);
       setVocabMap((prev) => ({ ...prev, [updated.normalizedTerm]: updated }));
       setEditingManual(false);
-      setNoteSavedFlash(true);
-      setTimeout(() => setNoteSavedFlash(false), 2000);
+      showToast('Traducción y nota guardadas');
+    } catch {
+      showToast('Error de conexión al guardar la nota.', 'error');
     } finally {
       setSavingNote(false);
     }
   };
 
-  const clearHoverTimer = useCallback(() => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => clearHoverTimer();
-  }, [clearHoverTimer]);
-
-  const scheduleWordHover = useCallback(
-    (el: HTMLElement, normalized: string, displayTerm: string, contextSentence: string) => {
-      if (typeof window === 'undefined') return;
-      // Only activate hover dwell preview on devices with a real mouse/fine pointer
-      if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
-      if (floatingMenu || selectedPhrase) return;
-
-      clearHoverTimer();
-      hoverTimerRef.current = window.setTimeout(() => {
-        const articleRect = articleRef.current?.getBoundingClientRect();
-        const wordRect = el.getBoundingClientRect();
-        if (!articleRect) return;
-
-        const maxLeft = Math.max(8, articleRect.width - 260);
-        const top = Math.max(12, wordRect.top - articleRect.top);
-        const left = Math.min(Math.max(8, wordRect.left - articleRect.left), maxLeft);
-
-        const knownEntry = vocabMap[normalized];
-        if (knownEntry?.translation) {
-          setHoverPreview({
-            normalizedTerm: normalized,
-            displayTerm,
-            top,
-            left,
-            loading: false,
-            translation: knownEntry.translation,
-            phonetic: knownEntry.phonetic,
-            partOfSpeech: knownEntry.partOfSpeech,
-            explanation: knownEntry.explanation,
-          });
-          return;
-        }
-
-        const cached = hoverCacheRef.current.get(normalized);
-        if (cached) {
-          setHoverPreview({
-            normalizedTerm: normalized,
-            displayTerm,
-            top,
-            left,
-            loading: false,
-            ...cached,
-          });
-          return;
-        }
-
-        setHoverPreview({
-          normalizedTerm: normalized,
-          displayTerm,
-          top,
-          left,
-          loading: true,
-        });
-
-        fetch('/api/vocabulary/lookup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            term: displayTerm,
-            languageId: text.language_id,
-            contextSentence,
-          }),
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then(
-            (
-              data: {
-                term?: {
-                  cached_translation?: string;
-                  phonetic?: string | null;
-                  part_of_speech?: string | null;
-                  cached_explanation?: string | null;
-                };
-              } | null
-            ) => {
-              const t = data?.term;
-              if (!t?.cached_translation) {
-                setHoverPreview((prev) =>
-                  prev?.normalizedTerm === normalized ? null : prev
-                );
-                return;
-              }
-              const payload = {
-                translation: t.cached_translation,
-                phonetic: t.phonetic ?? null,
-                partOfSpeech: t.part_of_speech ?? null,
-                explanation: t.cached_explanation ?? null,
-              };
-              hoverCacheRef.current.set(normalized, payload);
-              setHoverPreview((prev) =>
-                prev?.normalizedTerm === normalized
-                  ? { ...prev, loading: false, ...payload }
-                  : prev
-              );
-            }
-          )
-          .catch(() => {
-            setHoverPreview((prev) =>
-              prev?.normalizedTerm === normalized ? null : prev
-            );
-          });
-      }, 450);
-    },
-    [clearHoverTimer, floatingMenu, selectedPhrase, text.language_id, vocabMap]
-  );
-
+  // Multi-word phrase selection popover
   const handleMouseUpPhrase = () => {
     if (typeof window === 'undefined') return;
     const selection = window.getSelection();
@@ -845,17 +879,13 @@ export function ReaderClient({
     }
     const wordParts = raw.split(/\s+/).filter(Boolean);
     if (wordParts.length >= 2 || (isCjk && raw.length >= 2 && raw.length <= 40)) {
-      clearHoverTimer();
-      setHoverPreview(null);
-      setFloatingMenu(null);
-
       let top = 16;
       let left = 16;
       const articleRect = articleRef.current?.getBoundingClientRect();
       if (selection && selection.rangeCount > 0 && articleRect) {
         const rangeRect = selection.getRangeAt(0).getBoundingClientRect();
-        top = Math.max(16, rangeRect.bottom - articleRect.top + 8);
-        const maxLeft = Math.max(12, articleRect.width - 336);
+        top = Math.max(16, rangeRect.bottom - articleRect.top + 10);
+        const maxLeft = Math.max(12, articleRect.width - 348);
         left = Math.min(Math.max(12, rangeRect.left - articleRect.left), maxLeft);
       }
 
@@ -886,43 +916,57 @@ export function ReaderClient({
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data?.term) {
+      const translated =
+        data?.translation || data?.term?.cached_translation || '';
+      if (!res.ok || !translated) {
         setSelectedPhrase((prev) =>
           prev?.phrase === targetPhrase
-            ? { ...prev, loading: false, error: data?.error || 'No se pudo traducir.' }
+            ? {
+                ...prev,
+                loading: false,
+                error: data?.error || 'No se pudo traducir esta frase.',
+              }
             : prev
         );
         return;
       }
+
       setSelectedPhrase((prev) =>
         prev?.phrase === targetPhrase
           ? {
               ...prev,
               loading: false,
-              translation: data.term.cached_translation || 'Sin traducción disponible',
-              explanation: data.term.cached_explanation ?? null,
+              translation: translated,
+              explanation: data.term?.cached_explanation ?? null,
             }
           : prev
       );
-      // Also sync into the side WordDrawer
-      const entry: VocabMapEntry = {
-        userVocabularyId: data.userVocabulary?.id ?? null,
-        vocabularyTermId: data.term.id,
-        normalizedTerm: data.term.normalized_term,
-        displayTerm: data.term.display_term,
-        status: data.userVocabulary?.status ?? 'new',
-        customNote: data.userVocabulary?.custom_note ?? null,
-        translation: data.term.cached_translation,
-        phonetic: data.term.phonetic,
-        partOfSpeech: data.term.part_of_speech,
-        explanation: data.term.cached_explanation,
-        example: data.term.cached_example,
-        source: data.term.source,
-        easeFactor: data.userVocabulary?.ease_factor ?? 2.5,
-        intervalDays: data.userVocabulary?.interval_days ?? 0,
-      };
-      setSelectedNormalized(entry.normalizedTerm);
-      setSelectedEntry(entry);
+
+      // Sync short phrases into side inspector too
+      if (data.term?.id) {
+        const entry: VocabMapEntry = {
+          userVocabularyId: data.userVocabulary?.id ?? '',
+          vocabularyTermId: data.term.id,
+          normalizedTerm: data.term.normalized_term,
+          displayTerm: data.term.display_term,
+          status: data.userVocabulary?.status ?? 'new',
+          masteryLevel: deriveMasteryLevel({
+            mastery_level: data.userVocabulary?.mastery_level,
+            status: data.userVocabulary?.status ?? 'new',
+          }),
+          customNote: data.userVocabulary?.custom_note ?? null,
+          translation: translated,
+          phonetic: data.term.phonetic,
+          partOfSpeech: data.term.part_of_speech,
+          explanation: data.term.cached_explanation,
+          example: data.term.cached_example,
+          source: data.term.source,
+        };
+        setSelectedNormalized(entry.normalizedTerm);
+        setSelectedEntry(entry);
+        setManualTranslation(entry.translation);
+        setCustomNote(entry.customNote ?? '');
+      }
     } catch {
       setSelectedPhrase((prev) =>
         prev?.phrase === targetPhrase
@@ -930,6 +974,23 @@ export function ReaderClient({
           : prev
       );
     }
+  };
+
+  const handleSavePhraseToCards = async () => {
+    if (!selectedPhrase || selectedPhrase.savingCard) return;
+    const phrase = selectedPhrase.phrase.slice(0, 155).trim();
+    const norm = normalizeTerm(phrase, text.languageCode);
+    if (!norm) return;
+
+    setSelectedPhrase((prev) => (prev ? { ...prev, savingCard: true } : null));
+    await handleMasteryChange(2, {
+      normalizedTerm: norm,
+      displayTerm: phrase,
+      translation: selectedPhrase.translation,
+    });
+    setSelectedPhrase((prev) =>
+      prev ? { ...prev, savingCard: false, savedToCards: true } : null
+    );
   };
 
   const speakWord = (word: string) => {
@@ -977,11 +1038,13 @@ export function ReaderClient({
         setAudioStatus('failed');
         setAudioError(
           data.error ||
-            'No se pudo generar el audio con MS Edge TTS. Usa el botón Reintentar o el respaldo del navegador.'
+            'No se pudo generar el audio con MS Edge TTS. Reintenta o usa la voz local.'
         );
         return;
       }
-      setAudioUrl(`${data.audioUrl}${data.audioUrl.includes('?') ? '&' : '?'}t=${Date.now()}`);
+      setAudioUrl(
+        `${data.audioUrl}${data.audioUrl.includes('?') ? '&' : '?'}t=${Date.now()}`
+      );
       setDuration(data.durationSeconds ?? 0);
       setCurrentTime(0);
       setActiveWordIndex(-1);
@@ -992,7 +1055,8 @@ export function ReaderClient({
         const wordList = Array.isArray(data.wordTimings)
           ? (data.wordTimings as WordTiming[])
           : [];
-        const wordSrc = data.wordTimingsSource === 'exact' ? 'exact' : 'estimated';
+        const wordSrc =
+          data.wordTimingsSource === 'exact' ? 'exact' : 'estimated';
         setExactTimings(data.timings as SentenceTiming[]);
         setTimingsSource(src);
         setExactWordTimings(wordList);
@@ -1011,6 +1075,7 @@ export function ReaderClient({
           // Ignore storage quota errors
         }
       }
+      showToast('Audio neuronal listo y sincronizado');
     } catch {
       setAudioStatus('failed');
       setAudioError('Error de conexión al generar el audio TTS.');
@@ -1032,7 +1097,10 @@ export function ReaderClient({
   const skipAudio = (delta: number) => {
     const el = audioRef.current;
     if (!el) return;
-    const next = Math.max(0, Math.min(el.duration || duration, el.currentTime + delta));
+    const next = Math.max(
+      0,
+      Math.min(el.duration || duration, el.currentTime + delta)
+    );
     el.currentTime = next;
     setCurrentTime(next);
   };
@@ -1046,7 +1114,10 @@ export function ReaderClient({
 
   const handleSeekAudio = (seconds: number) => {
     const el = audioRef.current;
-    const clamped = Math.max(0, Math.min(el?.duration || duration || seconds, seconds));
+    const clamped = Math.max(
+      0,
+      Math.min(el?.duration || duration || seconds, seconds)
+    );
     if (el) {
       el.currentTime = clamped;
     }
@@ -1057,17 +1128,15 @@ export function ReaderClient({
     }
   };
 
-  /**
-   * Positions the audio cursor at targetMs. If autoPlay is false (default when
-   * flipping pages/sentences while paused), playback stays paused if it was
-   * already paused, or continues seamlessly if it was already playing.
-   */
   const seekAudioToMs = useCallback(
     (targetMs: number, autoPlay = false) => {
       const clampedSec = Math.max(0, targetMs / 1000);
       const el = audioRef.current;
       if (el) {
-        const maxSec = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
+        const maxSec =
+          Number.isFinite(el.duration) && el.duration > 0
+            ? el.duration
+            : duration;
         el.currentTime = maxSec > 0 ? Math.min(maxSec, clampedSec) : clampedSec;
         if (autoPlay && el.paused) {
           void el.play().then(() => setIsPlaying(true)).catch(() => {});
@@ -1082,14 +1151,11 @@ export function ReaderClient({
     [duration, activeWordTimings]
   );
 
-  // User-driven page navigation: the audio ALWAYS moves to the new page.
   const goToPage = useCallback(
     (nextPage: number) => {
       const clamped = Math.max(0, Math.min(totalPages - 1, nextPage));
       setCurrentPage(clamped);
-      setFloatingMenu(null);
       setSelectedPhrase(null);
-      setHoverPreview(null);
       if (audioStatus === 'ready' && activeTimings.length > 0) {
         const targetMs = findStartTimeMsForPage(pages, clamped, activeTimings);
         seekAudioToMs(targetMs, false);
@@ -1098,13 +1164,11 @@ export function ReaderClient({
     [totalPages, audioStatus, activeTimings, pages, seekAudioToMs]
   );
 
-  // User-driven sentence navigation: the audio ALWAYS moves to the new sentence.
   const goToSentence = useCallback(
     (nextIdx: number, autoPlay = false) => {
       const clamped = Math.max(0, Math.min(totalSentences - 1, nextIdx));
       setCurrentSentenceIdx(clamped);
       setInlineSentenceTranslation(null);
-      setFloatingMenu(null);
       setSelectedPhrase(null);
       if (audioStatus === 'ready' && sentenceItems[clamped]) {
         seekAudioToMs(sentenceItems[clamped].startMs, autoPlay);
@@ -1114,12 +1178,18 @@ export function ReaderClient({
   );
 
   const readFromWord = useCallback(
-    (globalWordIndex: number | undefined, displayTerm: string, fallbackSentence?: string) => {
+    (
+      globalWordIndex: number | undefined,
+      displayTerm: string,
+      fallbackSentence?: string
+    ) => {
       if (audioStatus === 'ready' && activeWordTimings.length > 0) {
         const fallbackMs =
           fallbackSentence && activeTimings.length > 0
             ? (activeTimings.find((t) =>
-                t.text.toLowerCase().includes(fallbackSentence.trim().slice(0, 24).toLowerCase())
+                t.text
+                  .toLowerCase()
+                  .includes(fallbackSentence.trim().slice(0, 24).toLowerCase())
               )?.startMs ?? 0)
             : 0;
         const targetMs = findWordStartMsForGlobalIndex(
@@ -1149,12 +1219,15 @@ export function ReaderClient({
         let matchIdx = -1;
         if (firstTokens.length > 0) {
           for (let i = 0; i < activeWordTimings.length; i += 1) {
-            const w0 = activeWordTimings[i].text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+            const w0 = activeWordTimings[i].text
+              .toLowerCase()
+              .replace(/[^\p{L}\p{N}]+/gu, '');
             if (w0 !== firstTokens[0]) continue;
             const secondOk =
               firstTokens.length < 2 ||
-              (activeWordTimings[i + 1]?.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') ===
-                firstTokens[1]);
+              activeWordTimings[i + 1]?.text
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, '') === firstTokens[1];
             if (secondOk) {
               matchIdx = i;
               break;
@@ -1176,7 +1249,12 @@ export function ReaderClient({
     const nextSec = el.currentTime;
     const nextMs = nextSec * 1000;
 
-    if (readingMode === 'sentence' && !el.paused && currentSentenceItem && activeTimings.length > 0) {
+    if (
+      readingMode === 'sentence' &&
+      !el.paused &&
+      currentSentenceItem &&
+      activeTimings.length > 0
+    ) {
       if (loopEnabled && nextMs >= currentSentenceItem.endMs) {
         el.currentTime = Math.max(0, currentSentenceItem.startMs / 1000);
         setCurrentTime(el.currentTime);
@@ -1193,7 +1271,11 @@ export function ReaderClient({
         setIsPlaying(false);
         return;
       }
-    } else if (readingMode === 'page' && !el.paused && activeTimings.length > 0) {
+    } else if (
+      readingMode === 'page' &&
+      !el.paused &&
+      activeTimings.length > 0
+    ) {
       const targetPage = findPageIndexForTime(pages, activeTimings, nextMs);
       if (targetPage !== currentPage) {
         if (autoAdvance) {
@@ -1217,6 +1299,7 @@ export function ReaderClient({
     speakWord(item.text);
   };
 
+  // Fixed: reads data.translation || data.term?.cached_translation and supports full sentences!
   const handleTranslateCurrentSentence = async (sentence: string) => {
     const clean = sentence.trim();
     if (!clean) return;
@@ -1226,25 +1309,26 @@ export function ReaderClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          term: clean.slice(0, 280),
+          term: clean.slice(0, 480),
           languageId: text.language_id,
-          sourceTextId: text.id,
-          contextSentence: clean,
+          contextSentence: clean.slice(0, 500),
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      const translated =
+        data?.translation || data?.term?.cached_translation || '';
+      if (!res.ok || !translated) {
         setInlineSentenceTranslation({
           sentence: clean,
           loading: false,
-          error: data.error || 'No se pudo traducir la oración.',
+          error: data?.error || 'No se pudo traducir la oración.',
         });
         return;
       }
       setInlineSentenceTranslation({
         sentence: clean,
         loading: false,
-        text: data.translation || 'Sin traducción disponible.',
+        text: translated,
       });
     } catch {
       setInlineSentenceTranslation({
@@ -1255,7 +1339,7 @@ export function ReaderClient({
     }
   };
 
-  // Keyboard navigation for Page and Sentence modes (ignores inputs/textareas)
+  // Keyboard arrow navigation for Page and Sentence modes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1287,16 +1371,323 @@ export function ReaderClient({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [readingMode, safeCurrentPage, safeSentenceIdx, goToPage, goToSentence]);
 
-  const fmStatus: VocabStatus = floatingMenu
-    ? vocabMap[floatingMenu.normalizedTerm]?.status ?? 'new'
-    : 'new';
-  const fmLevel = floatingMenu
-    ? getWordMasteryLevel(floatingMenu.normalizedTerm, fmStatus)
-    : 1;
+  // Shared Inspector Body (used in sticky right column on desktop AND slide-up sheet on mobile)
+  const renderWordInspectorContent = (isMobileSheet = false) => {
+    if (!selectedEntry) {
+      return (
+        <div className="py-12 px-4 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
+            <Languages className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Toca cualquier palabra del texto
+            </p>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-[240px] mx-auto">
+              Verás su traducción al instante, podrás escucharla y guardarla en tus tarjetas SRS con un toque.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    const currentLevel = getWordMasteryLevel(
+      selectedEntry.normalizedTerm,
+      selectedEntry.status
+    );
+    const isInFlashcards = selectedEntry.status === 'learning';
+    const isMastered = selectedEntry.status === 'known';
+
+    return (
+      <div className="space-y-5">
+        {/* Word Title & Quick Audio/Edit Actions */}
+        <div className="space-y-3 pb-4 border-b border-[var(--border-default)]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2
+                dir={text.isRtl ? 'rtl' : 'ltr'}
+                className="font-reader text-2xl font-semibold text-[var(--text-primary)] break-normal leading-tight"
+              >
+                {selectedEntry.displayTerm}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                {selectedEntry.phonetic && (
+                  <span className="font-mono">{selectedEntry.phonetic}</span>
+                )}
+                {selectedEntry.partOfSpeech && (
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[11px] font-medium">
+                    {selectedEntry.partOfSpeech}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {isMobileSheet && (
+              <button
+                type="button"
+                onClick={() => setMobileInspectorOpen(false)}
+                aria-label="Cerrar panel de traducción"
+                className="w-8 h-8 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => speakWord(selectedEntry.displayTerm)}
+              title="Escuchar pronunciación"
+              aria-label="Escuchar pronunciación"
+              className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] text-[11px] font-semibold text-[var(--text-secondary)] whitespace-nowrap transition-colors"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Oír</span>
+            </button>
+            <button
+              type="button"
+              data-testid="read-from-word-btn"
+              onClick={() =>
+                readFromWord(
+                  selectedWordMeta?.globalWordIndex,
+                  selectedEntry.displayTerm,
+                  selectedWordMeta?.contextSentence
+                )
+              }
+              title="Reproducir audio desde esta palabra"
+              aria-label={`Leer desde ${selectedEntry.displayTerm}`}
+              className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] text-[11px] font-semibold text-[var(--text-secondary)] whitespace-nowrap transition-colors"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              <span>Leer aquí</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingManual((v) => !v)}
+              title="Editar traducción o nota"
+              aria-label="Editar traducción o nota personal"
+              className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                editingManual
+                  ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]'
+                  : 'bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <Pencil className="w-3 h-3" />
+              <span>Editar</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Translation / Loading / Edit Form */}
+        {lookupLoading ? (
+          <div className="py-8 flex flex-col items-center justify-center gap-2.5 text-xs text-[var(--text-muted)]">
+            <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-primary)]" />
+            <span>Traduciendo…</span>
+          </div>
+        ) : lookupError ? (
+          <div className="p-3.5 rounded-xl bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)] space-y-2">
+            <p>{lookupError}</p>
+            <button
+              type="button"
+              onClick={() =>
+                void handleLookup(
+                  selectedEntry.displayTerm,
+                  selectedWordMeta?.contextSentence,
+                  { globalWordIndex: selectedWordMeta?.globalWordIndex }
+                )
+              }
+              className="font-semibold underline"
+            >
+              Reintentar traducción
+            </button>
+          </div>
+        ) : editingManual ? (
+          <form onSubmit={handleSaveManualEdit} className="space-y-3.5">
+            <div>
+              <label
+                htmlFor={isMobileSheet ? 'mobile-manual-translation' : 'drawer-manual-translation'}
+                className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+              >
+                Tu traducción
+              </label>
+              <input
+                id={isMobileSheet ? 'mobile-manual-translation' : 'drawer-manual-translation'}
+                type="text"
+                value={manualTranslation}
+                onChange={(e) => setManualTranslation(e.target.value)}
+                placeholder="Escribe la traducción que prefieras..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={isMobileSheet ? 'mobile-custom-note' : 'drawer-custom-note'}
+                className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+              >
+                Nota personal (visible en tarjetas SRS)
+              </label>
+              <textarea
+                id={isMobileSheet ? 'mobile-custom-note' : 'drawer-custom-note'}
+                rows={3}
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="Ej. Se usa en contextos formales..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingManual(false)}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-default)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingNote}
+                className="px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold disabled:opacity-60"
+              >
+                {savingNote ? 'Guardando…' : 'Guardar cambios'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+              <p className="text-[11px] uppercase tracking-wider font-semibold text-[var(--accent-text)]">
+                Traducción
+              </p>
+              <p className="text-lg font-bold text-[var(--text-primary)] leading-snug">
+                {selectedEntry.translation || 'Sin traducción automática'}
+              </p>
+            </div>
+
+            {selectedEntry.explanation && (
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-wider text-[var(--text-muted)] font-semibold">
+                  Definición
+                </p>
+                <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                  {selectedEntry.explanation}
+                </p>
+              </div>
+            )}
+
+            {selectedEntry.example && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)]/70 border border-[var(--border-default)]">
+                <p
+                  dir={text.isRtl ? 'rtl' : 'ltr'}
+                  className="font-reader text-sm italic text-[var(--text-secondary)] leading-relaxed"
+                >
+                  &ldquo;{selectedEntry.example}&rdquo;
+                </p>
+              </div>
+            )}
+
+            {selectedEntry.customNote && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)]">
+                <p className="text-[11px] text-[var(--text-muted)] font-semibold mb-0.5">
+                  Tu nota
+                </p>
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                  {selectedEntry.customNote}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Explicit Primary Flashcard CTA + Quick Mastered Button */}
+        <div className="pt-1 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {isInFlashcards ? (
+              <Link
+                href="/review"
+                data-testid="saved-in-flashcards-badge"
+                className="flex-1 min-w-[155px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                <BookmarkCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>En tus tarjetas SRS</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={statusSaving}
+                data-testid="save-to-flashcards-btn"
+                onClick={() => void handleMasteryChange(2)}
+                className="flex-1 min-w-[155px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shadow-xs transition-all"
+              >
+                {statusSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                ) : (
+                  <BookmarkPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>Guardar en tarjetas</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={statusSaving}
+              onClick={() => void handleMasteryChange(isMastered ? 3 : 5)}
+              title={isMastered ? 'Mover de nuevo a aprendizaje' : 'Marcar como palabra dominada'}
+              className={`px-3 py-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-60 shrink-0 ${
+                isMastered
+                  ? 'bg-[var(--state-success-bg)] border-[var(--state-success-border)] text-[var(--state-success-text)]'
+                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isMastered ? 'Dominada ✓' : 'Ya la sé'}
+            </button>
+          </div>
+
+          {/* 1–5 Mastery Granular Selector */}
+          <div className="pt-3 border-t border-[var(--border-default)] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-muted)] font-medium">
+                Nivel de dominio (1–5)
+              </span>
+              <span className="font-semibold text-[var(--accent-text)] tabular-nums">
+                {currentLevel}/5 · {MASTERY_META[currentLevel].shortLabel}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {MASTERY_LEVELS.map((lvl) => {
+                const active = currentLevel === lvl;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    disabled={statusSaving}
+                    title={MASTERY_META[lvl].label}
+                    aria-label={`Nivel ${lvl}: ${MASTERY_META[lvl].label}`}
+                    aria-pressed={active}
+                    onClick={() => void handleMasteryChange(lvl)}
+                    className={`py-2 rounded-xl text-xs font-semibold border transition-all ${
+                      active
+                        ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white shadow-2xs'
+                        : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Niveles 2–4 se guardan automáticamente en tus tarjetas SRS.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="space-y-4 pb-32 sm:pb-24">
-      {/* Always-mounted audio element so playback persists seamlessly across Scroll/Página/Oración */}
+    <div className="space-y-6 pb-40 md:pb-28">
+      {/* Always-mounted audio element so playback persists seamlessly across modes */}
       {audioStatus === 'ready' && audioUrl && (
         <audio
           ref={audioRef}
@@ -1318,285 +1709,213 @@ export function ReaderClient({
         />
       )}
 
-      {/* Top Toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href="/texts"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-primary)] shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Lecturas</span>
-          </Link>
+      {/* Subtle Floating Action Toast */}
+      {actionToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed top-5 right-5 z-50 popover-enter inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-[var(--shadow-modal)] ${
+            actionToast.tone === 'error'
+              ? 'bg-[var(--state-error-bg)] border-[var(--state-error-border)] text-[var(--state-error-text)]'
+              : 'bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]'
+          }`}
+        >
+          {actionToast.tone === 'success' && (
+            <Check className="w-4 h-4 text-[var(--state-success-text)] shrink-0" />
+          )}
+          <span>{actionToast.text}</span>
+        </div>
+      )}
 
-          <div className="min-w-0">
-            <h1
-              dir={text.isRtl ? 'rtl' : 'ltr'}
-              className="text-lg font-semibold text-[var(--text-primary)] truncate"
+      {/* Clean, Single-Row Editorial Reader Header */}
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <Link
+              href="/texts"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shrink-0"
             >
-              {text.title}
-            </h1>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-              <span>
-                {text.languageName} · {text.level} · {text.word_count} palabras
-              </span>
-              {text.source_url && (
-                <a
-                  href={text.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
-                >
-                  <span>Fuente original</span>
-                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                </a>
-              )}
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Lecturas</span>
+            </Link>
+
+            <div className="min-w-0">
+              <h1
+                dir={text.isRtl ? 'rtl' : 'ltr'}
+                className="font-reader text-xl sm:text-2xl font-medium text-[var(--text-primary)] truncate"
+              >
+                {text.title}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-muted)] tabular-nums">
+                <span>
+                  {text.languageName} · {text.level}
+                </span>
+                <span>·</span>
+                <span>{lessonStats.newCount} nuevas</span>
+                <span>·</span>
+                <span className="text-[var(--accent-text)] font-medium">
+                  {lessonStats.learningCount} en tarjetas
+                </span>
+                <span>·</span>
+                <span className="text-[var(--state-success-text)] font-medium">
+                  {lessonStats.knownPct}% conocidas
+                </span>
+                {text.source_url && (
+                  <>
+                    <span>·</span>
+                    <a
+                      href={text.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+                    >
+                      <span>Fuente</span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setPrioritize((value) => !value)}
-            data-testid="prioritize-toggle"
-            aria-pressed={prioritize}
-            title="Resaltar las palabras clave de esta lectura"
-            className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors ${
-              prioritize
-                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
-                : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Priorizar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setFontSize((s) => Math.max(15, s - 2))}
-            aria-label="Reducir tamaño de texto"
-            className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)]"
-          >
-            A-
-          </button>
-          <button
-            type="button"
-            onClick={() => setFontSize((s) => Math.min(28, s + 2))}
-            aria-label="Aumentar tamaño de texto"
-            className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)]"
-          >
-            A+
-          </button>
-          <button
-            type="button"
-            onClick={() => setFocusMode(!focusMode)}
-            data-testid="focus-mode-toggle"
-            aria-pressed={focusMode}
-            className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors ${
-              focusMode
-                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
-                : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-            }`}
-          >
-            {focusMode ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Salir Focus</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Focus Mode</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Compact LingQ-style Lesson Stats & Progress Bar */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl px-4 py-2.5 shadow-[var(--shadow-card)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-1 min-w-[200px]">
-          <div className="flex-1 max-w-[220px] h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-            <div
-              className="h-full bg-[#F97316] rounded-full transition-all duration-300"
-              style={{ width: `${lessonStats.knownPct}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
-            <span>
-              <strong className="text-[var(--accent-text)] font-semibold">
-                {lessonStats.newCount}
-              </strong>{' '}
-              nuevas
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="text-[var(--text-primary)] font-semibold">
-                {lessonStats.learningCount}
-              </strong>{' '}
-              aprendiendo
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="text-[var(--state-success-text)] font-semibold">
-                {lessonStats.knownCount}
-              </strong>{' '}
-              conocidas
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-          {readingMode === 'page' && (
-            <span className="tabular-nums font-medium text-[var(--text-secondary)]">
-              Página {safeCurrentPage + 1} / {totalPages}
-            </span>
-          )}
-          {readingMode === 'sentence' && (
-            <span className="tabular-nums font-medium text-[var(--text-secondary)]">
-              Oración {safeSentenceIdx + 1} / {totalSentences}
-            </span>
-          )}
-          {audioStatus === 'ready' && (
+          {/* Minimalist Reader Controls */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void handleGenerateAudio(true)}
-              title="Regenerar audio MP3 y resincronizar tiempos"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-secondary)] transition-colors"
+              onClick={() => setShowKeywordsPanel((v) => !v)}
+              aria-expanded={showKeywordsPanel}
+              data-testid="prioritize-toggle"
+              className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-semibold transition-colors ${
+                showKeywordsPanel
+                  ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
             >
-              <RefreshCw className="w-3 h-3" aria-hidden="true" />
-              <span className="hidden sm:inline">
-                {timingsSource === 'exact' ? 'Regenerar audio' : 'Resincronizar tiempos'}
-              </span>
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Claves</span>
             </button>
-          )}
-        </div>
-      </div>
 
-      {/* Compact above-the-fold legend + keyword priority bar */}
-      <section
-        aria-label="Palabras clave del texto y leyenda"
-        className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl px-4 py-3 shadow-[var(--shadow-card)] space-y-2.5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-muted)]">
-            <span className="font-medium text-[var(--text-secondary)]">Dominio (1–5)</span>
-            {MASTERY_LEVELS.map((lvl) => (
-              <span key={lvl} className="inline-flex items-center gap-1 text-[11px]">
-                <span
-                  className={`w-2.5 h-2.5 rounded-sm word-mastery-${lvl} ${
-                    lvl === 5 ? 'border border-[var(--border-default)]' : ''
-                  }`}
-                />
-                <span>
-                  {lvl} {MASTERY_META[lvl].shortLabel}
-                </span>
-              </span>
-            ))}
+            <div className="inline-flex items-center rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(16, s - 2))}
+                aria-label="Reducir tamaño de texto"
+                className="w-9 h-9 hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+              >
+                A-
+              </button>
+              <span className="w-px h-4 bg-[var(--border-default)]" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(28, s + 2))}
+                aria-label="Aumentar tamaño de texto"
+                className="w-9 h-9 hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+              >
+                A+
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFocusMode(!focusMode)}
+              data-testid="focus-mode-toggle"
+              aria-pressed={focusMode}
+              className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-semibold transition-colors ${
+                focusMode
+                  ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              {focusMode ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Salir Focus</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Focus</span>
+                </>
+              )}
+            </button>
           </div>
+        </div>
 
-          <Link
-            href={`/teacher?textId=${text.id}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs font-medium text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] transition-colors"
+        {/* Hairline Lesson Vocabulary Progress Bar */}
+        <div className="w-full h-1 rounded-full bg-[var(--border-default)]/70 overflow-hidden">
+          <div
+            className="h-full bg-[var(--accent-primary)] rounded-full transition-all duration-300"
+            style={{ width: `${lessonStats.knownPct}%` }}
+          />
+        </div>
+
+        {/* Collapsible Keywords & Highlight Options Drawer (kept out of the way by default!) */}
+        {showKeywordsPanel && (
+          <section
+            aria-label="Palabras clave del texto"
+            className="surface-card p-4 sm:p-5 space-y-3 popover-enter"
           >
-            <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Practicar con Teacher</span>
-          </Link>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>Palabras clave de esta lectura</span>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={prioritize}
+                  onChange={(e) => setPrioritize(e.target.checked)}
+                  className="rounded accent-[var(--accent-primary)]"
+                />
+                <span>Subrayar palabras prioritarias</span>
+              </label>
+            </div>
 
-        {rankedWords.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {rankedWords.map((word) => {
-              const tierClass =
-                word.tier === 'high'
-                  ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)] font-medium'
-                  : word.tier === 'medium'
-                    ? 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)]'
-                    : 'bg-transparent border-[var(--border-default)] text-[var(--text-muted)]';
-              return (
-                <button
-                  key={word.normalizedTerm}
-                  type="button"
-                  onClick={() =>
-                    handleLookup(
-                      word.displayTerm,
-                      extractSentenceContext(text.body, word.displayTerm)
-                    )
-                  }
-                  aria-label={`${word.displayTerm}, ${STATUS_LABELS[word.status]}, prioridad ${TIER_LABELS[word.tier]}, ${word.frequency} apariciones`}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs transition-colors hover:border-[#F97316] ${tierClass}`}
-                >
-                  <span>{word.displayTerm}</span>
-                  <span className="text-[10px] opacity-70 tabular-nums">×{word.frequency}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-xs text-[var(--text-muted)]">
-            Este texto no tiene palabras clave destacadas.
-          </p>
+            {rankedWords.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {rankedWords.map((word) => (
+                  <button
+                    key={word.normalizedTerm}
+                    type="button"
+                    onClick={() =>
+                      void handleLookup(
+                        word.displayTerm,
+                        extractSentenceContext(text.body, word.displayTerm)
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent-primary)] ${
+                      word.tier === 'high'
+                        ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                        : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span>{word.displayTerm}</span>
+                    <span className="text-[10px] opacity-70 tabular-nums">
+                      ×{word.frequency}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--text-muted)]">
+                Ya conoces casi todas las palabras clave de este texto.
+              </p>
+            )}
+          </section>
         )}
-      </section>
+      </header>
 
-      {/* Main Split: Reading Canvas + WordDrawer */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+      {/* Main Spacious Studio Split: Reading Canvas + Sticky Word Inspector */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         <article
           ref={articleRef}
           onMouseUp={handleMouseUpPhrase}
           onTouchEnd={handleMouseUpPhrase}
           dir={text.isRtl ? 'rtl' : 'ltr'}
           lang={text.languageCode}
-          className="relative lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 sm:p-6 md:p-8 shadow-[var(--shadow-card)]"
+          className="relative lg:col-span-8 surface-card p-6 sm:p-10 md:p-12"
         >
-          {/* Floating Word Hover Definition Tooltip (desktop fine-pointer, 450ms dwell) */}
-          {hoverPreview && !floatingMenu && !selectedPhrase && (
-            <div
-              dir="ltr"
-              role="tooltip"
-              data-testid="word-hover-tooltip"
-              style={{
-                top: `${Math.max(8, hoverPreview.top)}px`,
-                left: `${Math.max(8, hoverPreview.left)}px`,
-              }}
-              className="hidden sm:block pointer-events-none popover-enter absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-3 py-2 w-max max-w-[260px] space-y-1"
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                  {hoverPreview.displayTerm}
-                </span>
-                {hoverPreview.phonetic && (
-                  <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
-                    {hoverPreview.phonetic}
-                  </span>
-                )}
-              </div>
-              {hoverPreview.loading ? (
-                <p className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1.5">
-                  <Loader2 className="w-3 h-3 animate-spin text-[#F97316]" aria-hidden="true" />
-                  <span>Buscando definición…</span>
-                </p>
-              ) : (
-                <>
-                  <p className="text-xs font-medium text-[var(--accent-text)] leading-snug">
-                    {hoverPreview.translation}
-                  </p>
-                  {hoverPreview.partOfSpeech && (
-                    <p className="text-[10px] text-[var(--text-muted)]">
-                      {hoverPreview.partOfSpeech}
-                    </p>
-                  )}
-                  {hoverPreview.explanation && (
-                    <p className="text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-3">
-                      {hoverPreview.explanation}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Floating Phrase / Sentence Translation Popover (desktop anchored near selection) */}
+          {/* Floating Phrase / Sentence Selection Popover (desktop) */}
           {selectedPhrase && (
             <div
               dir="ltr"
@@ -1607,46 +1926,66 @@ export function ReaderClient({
                 top: `${Math.max(12, selectedPhrase.top)}px`,
                 left: `${Math.max(12, selectedPhrase.left)}px`,
               }}
-              className="hidden sm:block popover-enter absolute z-30 w-80 max-w-[calc(100%-24px)] bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] p-3.5 space-y-2.5"
+              className="hidden sm:block popover-enter absolute z-30 w-80 max-w-[calc(100%-24px)] bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] p-4 space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <p className="text-xs text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
+                <p className="font-reader text-sm text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
                   &ldquo;{selectedPhrase.phrase}&rdquo;
                 </p>
                 <button
                   type="button"
                   onClick={() => setSelectedPhrase(null)}
                   aria-label="Cerrar traducción de frase"
-                  className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+                  className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] shrink-0"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
 
               {selectedPhrase.error && (
-                <p className="text-[11px] text-[var(--state-error-text)]">
+                <p className="text-xs text-[var(--state-error-text)]">
                   {selectedPhrase.error}
                 </p>
               )}
 
               {selectedPhrase.translation ? (
-                <div className="space-y-2">
-                  <div className="p-2.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
-                    <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                <div className="space-y-2.5">
+                  <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+                    <p className="text-[10px] uppercase tracking-wider font-semibold text-[var(--accent-text)]">
                       Traducción
                     </p>
-                    <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                       {selectedPhrase.translation}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => readFromPhrase(selectedPhrase.phrase)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium transition-colors"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                    <span>Leer desde aquí</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={selectedPhrase.savingCard || selectedPhrase.savedToCards}
+                      onClick={() => void handleSavePhraseToCards()}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-70 text-white text-xs font-semibold transition-colors"
+                    >
+                      {selectedPhrase.savedToCards ? (
+                        <>
+                          <BookmarkCheck className="w-3.5 h-3.5" />
+                          <span>Guardada</span>
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          <span>Guardar tarjeta</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-default)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" />
+                      <span>Leer</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
@@ -1654,7 +1993,7 @@ export function ReaderClient({
                     type="button"
                     disabled={selectedPhrase.loading}
                     onClick={() => void handleTranslateInlinePhrase()}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-60 text-white text-xs font-medium transition-all"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white text-xs font-semibold transition-all"
                   >
                     {selectedPhrase.loading && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1668,121 +2007,49 @@ export function ReaderClient({
                     onClick={() => readFromPhrase(selectedPhrase.phrase)}
                     title="Leer desde aquí"
                     aria-label="Leer desde esta frase"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-xs font-medium text-[var(--text-secondary)] shrink-0"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] shrink-0"
                   >
-                    <Play className="w-3.5 h-3.5 fill-current text-[#F97316]" aria-hidden="true" />
+                    <Play className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" aria-hidden="true" />
                     <span>Leer</span>
                   </button>
                 </div>
               )}
             </div>
           )}
-          {/* Floating compact 1–5 Mastery Menu */}
-          {floatingMenu && (
-              <div
-                dir="ltr"
-                role="menu"
-                aria-label={`Nivel de dominio para ${floatingMenu.displayTerm}`}
-                style={{
-                  top: `${Math.max(8, floatingMenu.top)}px`,
-                  left: `${Math.max(8, floatingMenu.left)}px`,
-                }}
-                className="absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-2.5 py-2 space-y-1.5 w-max max-w-[270px]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
-                    {floatingMenu.displayTerm} · {fmLevel}/5
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      data-testid="read-from-word-btn"
-                      onClick={() =>
-                        readFromWord(
-                          floatingMenu.globalWordIndex,
-                          floatingMenu.displayTerm,
-                          floatingMenu.contextSentence
-                        )
-                      }
-                      title="Leer desde aquí"
-                      aria-label={`Leer desde ${floatingMenu.displayTerm}`}
-                      className="inline-flex items-center gap-1 px-2 h-6 rounded-md bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] hover:bg-[#F97316] hover:text-white text-[10px] font-semibold text-[var(--accent-text)] transition-colors"
-                    >
-                      <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-                      <span>Leer</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFloatingMenu(null)}
-                      aria-label="Cerrar menú de dominio"
-                      className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  {MASTERY_LEVELS.map((lvl) => {
-                    const active = fmLevel === lvl;
-                    return (
-                      <button
-                        key={lvl}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={active}
-                        disabled={statusSaving}
-                        title={MASTERY_META[lvl].label}
-                        aria-label={`Nivel ${lvl}: ${MASTERY_META[lvl].label}`}
-                        onClick={() =>
-                          void handleMasteryChange(lvl, {
-                            normalizedTerm: floatingMenu.normalizedTerm,
-                            displayTerm: floatingMenu.displayTerm,
-                          })
-                        }
-                        className={`w-7 h-7 rounded-md text-xs font-semibold border transition-colors ${
-                          active
-                            ? 'bg-[#F97316] border-[#F97316] text-white'
-                            : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-primary)] hover:border-[#F97316]/60'
-                        }`}
-                      >
-                        {lvl}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)]">
-                  {MASTERY_META[fmLevel].label} (teclas 1–5)
-                </p>
-              </div>
-          )}
 
           {readingMode === 'sentence' && currentSentenceItem ? (
-            <div className="space-y-5 max-w-[70ch] mx-auto" data-testid="sentence-focus-view">
-              <div className="rounded-xl bg-[var(--bg-subtle)]/50 border border-[var(--border-default)] p-5 sm:p-7 space-y-4">
-                <div dir="ltr" className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                  <span className="font-medium tabular-nums">
-                    Oración {safeSentenceIdx + 1} de {totalSentences}
+            /* SENTENCE FOCUS MODE */
+            <div className="space-y-6 max-w-[64ch] mx-auto" data-testid="sentence-focus-view">
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]" dir="ltr">
+                <span className="font-semibold tabular-nums">
+                  Oración {safeSentenceIdx + 1} de {totalSentences}
+                </span>
+                {activeTimings.length > 0 && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                      wordTimingsSource === 'exact'
+                        ? 'bg-[var(--state-success-bg)] text-[var(--state-success-text)]'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {wordTimingsSource === 'exact'
+                      ? 'Sincronización exacta'
+                      : 'Sincronización estimada'}
                   </span>
-                  {activeTimings.length > 0 && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                        wordTimingsSource === 'exact'
-                          ? 'bg-[var(--state-success-bg)] text-[var(--state-success-text)]'
-                          : 'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-default)]'
-                      }`}
-                    >
-                      {wordTimingsSource === 'exact' ? 'Palabra exacta' : 'Estimada'}
-                    </span>
-                  )}
-                </div>
+                )}
+              </div>
 
+              <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-default)] p-6 sm:p-9 space-y-6">
                 <p
-                  className="font-reader leading-relaxed text-[var(--text-primary)]"
-                  style={{ fontSize: `${Math.min(30, fontSize + 4)}px` }}
+                  className="font-reader leading-[1.85] text-[var(--text-primary)]"
+                  style={{ fontSize: `${Math.min(32, fontSize + 5)}px` }}
                 >
                   {(() => {
                     let wordCursor = sentenceWordOffsets[safeSentenceIdx] ?? 0;
-                    return tokenizeParagraph(currentSentenceItem.text, text.languageCode).map((tok) => {
+                    return tokenizeParagraph(
+                      currentSentenceItem.text,
+                      text.languageCode
+                    ).map((tok) => {
                       if (!tok.isWord) {
                         return <span key={tok.index}>{tok.text}</span>;
                       }
@@ -1790,11 +2057,17 @@ export function ReaderClient({
                       wordCursor += 1;
                       const entry = vocabMap[tok.normalized];
                       const status: VocabStatus = entry?.status ?? 'new';
-                      const masteryLevel = getWordMasteryLevel(tok.normalized, status);
+                      const masteryLevel = getWordMasteryLevel(
+                        tok.normalized,
+                        status
+                      );
                       const isSelected = selectedNormalized === tok.normalized;
-                      const isSpeaking = isPlaying && activeWordIndex === globalIdx;
+                      const isSpeaking =
+                        isPlaying && activeWordIndex === globalIdx;
                       const isHighPriority =
-                        prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
+                        prioritize &&
+                        highPrioritySet.has(tok.normalized) &&
+                        masteryLevel < 5;
 
                       return (
                         <span
@@ -1802,14 +2075,21 @@ export function ReaderClient({
                           role="button"
                           tabIndex={0}
                           onClick={() => {
-                            void handleLookup(tok.text, currentSentenceItem.text);
-                            readFromWord(globalIdx, tok.text, currentSentenceItem.text);
+                            // Translates cleanly WITHOUT hijacking or restarting audio!
+                            void handleLookup(
+                              tok.text,
+                              currentSentenceItem.text,
+                              { globalWordIndex: globalIdx }
+                            );
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
-                              void handleLookup(tok.text, currentSentenceItem.text);
-                              readFromWord(globalIdx, tok.text, currentSentenceItem.text);
+                              void handleLookup(
+                                tok.text,
+                                currentSentenceItem.text,
+                                { globalWordIndex: globalIdx }
+                              );
                             }
                           }}
                           className={`word-chip word-${status} word-mastery-${masteryLevel} ${
@@ -1825,26 +2105,27 @@ export function ReaderClient({
                   })()}
                 </p>
 
-                {inlineSentenceTranslation?.sentence === currentSentenceItem.text.trim() && (
+                {inlineSentenceTranslation?.sentence ===
+                  currentSentenceItem.text.trim() && (
                   <div
                     dir="ltr"
-                    className="p-3 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs space-y-1"
+                    className="p-4 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1 popover-enter"
                   >
                     {inlineSentenceTranslation.loading ? (
-                      <p className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316]" />
+                      <p className="inline-flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
                         <span>Traduciendo oración…</span>
                       </p>
                     ) : inlineSentenceTranslation.error ? (
-                      <p className="text-[var(--state-error-text)]">
+                      <p className="text-xs text-[var(--state-error-text)]">
                         {inlineSentenceTranslation.error}
                       </p>
                     ) : (
                       <>
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--accent-text)]">
-                          Traducción
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-text)]">
+                          Traducción de la oración
                         </p>
-                        <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                        <p className="text-sm sm:text-base text-[var(--text-primary)] leading-relaxed">
                           {inlineSentenceTranslation.text}
                         </p>
                       </>
@@ -1852,33 +2133,41 @@ export function ReaderClient({
                   </div>
                 )}
 
-                <div dir="ltr" className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <div
+                  dir="ltr"
+                  className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-default)]"
+                >
                   <button
                     type="button"
                     disabled={safeSentenceIdx <= 0}
                     onClick={() => goToSentence(safeSentenceIdx - 1, false)}
-                    className="inline-flex items-center gap-1 px-3 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)]"
+                    className="inline-flex items-center gap-1 px-3 h-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] disabled:opacity-40 text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors"
                   >
-                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                    <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Anterior</span>
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handlePlaySentence(currentSentenceItem)}
-                      className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold whitespace-nowrap shadow-2xs transition-colors"
                     >
-                      <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Escuchar oración</span>
+                      <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Escuchar</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => void handleTranslateCurrentSentence(currentSentenceItem.text)}
-                      className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[#F97316] text-xs font-medium text-[var(--text-primary)] transition-colors"
+                      onClick={() =>
+                        void handleTranslateCurrentSentence(
+                          currentSentenceItem.text
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors"
                     >
-                      <span>Traducir oración</span>
+                      <Languages className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+                      <span>Traducir</span>
                     </button>
                   </div>
 
@@ -1886,39 +2175,44 @@ export function ReaderClient({
                     type="button"
                     disabled={safeSentenceIdx >= totalSentences - 1}
                     onClick={() => goToSentence(safeSentenceIdx + 1, false)}
-                    className="inline-flex items-center gap-1 px-3 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)]"
+                    className="inline-flex items-center gap-1 px-3 h-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] disabled:opacity-40 text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors"
                   >
                     <span>Siguiente</span>
-                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Compact scrollable sentence index when audio is synced */}
+              {/* Clean scrollable sentence timeline */}
               {audioStatus === 'ready' && activeTimings.length > 1 && (
                 <div
                   dir="ltr"
                   data-testid="sentence-mode-panel"
-                  className="max-h-44 overflow-y-auto subtle-scroll space-y-1 pr-1"
+                  className="max-h-52 overflow-y-auto subtle-scroll space-y-1 pr-1"
                 >
                   {activeTimings.map((item, idx) => {
                     const isCurrent = idx === safeSentenceIdx;
                     return (
                       <button
                         key={`${item.index}-${item.startMs}`}
-                        ref={idx === activeSentenceIndex ? activeSentenceRef : null}
+                        ref={
+                          idx === activeSentenceIndex ? activeSentenceRef : null
+                        }
                         type="button"
                         onClick={() => goToSentence(idx, isPlaying)}
-                        className={`w-full text-left px-3 py-1.5 rounded-lg text-xs leading-relaxed transition-colors flex items-start gap-2 border-l-2 ${
+                        className={`w-full text-left px-3.5 py-2 rounded-xl text-xs leading-relaxed transition-colors flex items-start gap-3 ${
                           isCurrent
-                            ? 'bg-[var(--accent-soft-bg)] border-[#F97316] text-[var(--text-primary)] font-medium'
-                            : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-secondary)]'
+                            ? 'bg-[var(--accent-soft-bg)] text-[var(--text-primary)] font-semibold'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-secondary)]'
                         }`}
                       >
                         <span className="font-mono tabular-nums shrink-0 opacity-75">
                           {formatTime(item.startMs / 1000)}
                         </span>
-                        <span dir={text.isRtl ? 'rtl' : 'ltr'} className="flex-1 line-clamp-1">
+                        <span
+                          dir={text.isRtl ? 'rtl' : 'ltr'}
+                          className="flex-1 line-clamp-1"
+                        >
                           {item.text}
                         </span>
                       </button>
@@ -1928,9 +2222,10 @@ export function ReaderClient({
               )}
             </div>
           ) : (
+            /* PAGE & SCROLL READING CANVAS */
             <>
               <div
-                className="font-reader leading-9 text-[var(--text-primary)] space-y-5 max-w-[70ch] mx-auto"
+                className="font-reader leading-[1.95] text-[var(--text-primary)] space-y-6 max-w-[66ch] mx-auto"
                 style={{ fontSize: `${fontSize}px` }}
               >
                 {(readingMode === 'page'
@@ -1948,32 +2243,26 @@ export function ReaderClient({
                         wordCursor += 1;
                         const entry = vocabMap[tok.normalized];
                         const status: VocabStatus = entry?.status ?? 'new';
-                        const masteryLevel = getWordMasteryLevel(tok.normalized, status);
+                        const masteryLevel = getWordMasteryLevel(
+                          tok.normalized,
+                          status
+                        );
                         const isSelected = selectedNormalized === tok.normalized;
-                        const isSpeaking = isPlaying && activeWordIndex === globalIdx;
+                        const isSpeaking =
+                          isPlaying && activeWordIndex === globalIdx;
                         const isHighPriority =
-                          prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
+                          prioritize &&
+                          highPrioritySet.has(tok.normalized) &&
+                          masteryLevel < 5;
 
-                        const openWordMenu = (el: HTMLElement) => {
-                          clearHoverTimer();
-                          setHoverPreview(null);
-                          setSelectedPhrase(null);
-                          const ctxSentence = extractSentenceContext(para.raw, tok.text);
-                          const articleRect = articleRef.current?.getBoundingClientRect();
-                          const wordRect = el.getBoundingClientRect();
-                          if (articleRect) {
-                            const rawLeft = wordRect.left - articleRect.left;
-                            const maxLeft = Math.max(8, articleRect.width - 260);
-                            setFloatingMenu({
-                              normalizedTerm: tok.normalized,
-                              displayTerm: tok.text,
-                              top: Math.max(78, wordRect.top - articleRect.top),
-                              left: Math.min(Math.max(8, rawLeft), maxLeft),
-                              globalWordIndex: globalIdx,
-                              contextSentence: ctxSentence,
-                            });
-                          }
-                          void handleLookup(tok.text, ctxSentence);
+                        const onSelectWord = () => {
+                          const ctxSentence = extractSentenceContext(
+                            para.raw,
+                            tok.text
+                          );
+                          void handleLookup(tok.text, ctxSentence, {
+                            globalWordIndex: globalIdx,
+                          });
                         };
 
                         return (
@@ -1981,28 +2270,12 @@ export function ReaderClient({
                             key={tok.index}
                             role="button"
                             tabIndex={0}
-                            aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})${
-                              isHighPriority ? ', prioridad alta' : ''
-                            }`}
-                            onMouseEnter={(e) =>
-                              scheduleWordHover(
-                                e.currentTarget,
-                                tok.normalized,
-                                tok.text,
-                                extractSentenceContext(para.raw, tok.text)
-                              )
-                            }
-                            onMouseLeave={() => {
-                              clearHoverTimer();
-                              setHoverPreview((prev) =>
-                                prev?.normalizedTerm === tok.normalized ? null : prev
-                              );
-                            }}
-                            onClick={(e) => openWordMenu(e.currentTarget)}
+                            aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})`}
+                            onClick={onSelectWord}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                openWordMenu(e.currentTarget);
+                                onSelectWord();
                               }
                             }}
                             className={`word-chip word-${status} word-mastery-${masteryLevel} ${
@@ -2025,7 +2298,7 @@ export function ReaderClient({
                   dir="ltr"
                   aria-label="Paginación de la lección"
                   data-testid="reader-pagination"
-                  className="mt-8 pt-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3 max-w-[70ch] mx-auto"
+                  className="mt-10 pt-6 border-t border-[var(--border-default)] flex items-center justify-between gap-3 max-w-[66ch] mx-auto"
                 >
                   <button
                     type="button"
@@ -2034,14 +2307,14 @@ export function ReaderClient({
                       goToPage(safeCurrentPage - 1);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="inline-flex items-center gap-1 px-3.5 h-9 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-default)] disabled:opacity-40 text-xs font-semibold text-[var(--text-primary)] transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                    <span>Anterior</span>
+                    <span>Página anterior</span>
                   </button>
 
-                  <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
-                    Página {safeCurrentPage + 1} / {totalPages}
+                  <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
+                    {safeCurrentPage + 1} / {totalPages}
                   </span>
 
                   <button
@@ -2051,9 +2324,9 @@ export function ReaderClient({
                       goToPage(safeCurrentPage + 1);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="inline-flex items-center gap-1 px-3.5 h-9 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-40 text-white text-xs font-medium transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-40 text-white text-xs font-semibold transition-colors"
                   >
-                    <span>Siguiente</span>
+                    <span>Siguiente página</span>
                     <ChevronRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </nav>
@@ -2061,256 +2334,68 @@ export function ReaderClient({
             </>
           )}
 
+          {/* Subtle Calm Footer Hint + Mastery Scale Legend */}
           <div
             dir="ltr"
-            className="mt-8 pt-4 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]"
+            className="mt-10 pt-5 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--text-muted)] max-w-[66ch] mx-auto"
           >
-            <span>Toca una palabra para elegir su dominio (1–5) y ver su traducción</span>
-            <span>Tip: selecciona 2+ palabras para traducir una frase</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {MASTERY_LEVELS.map((lvl) => (
+                <span key={lvl} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-xs word-mastery-${lvl} ${
+                      lvl === 5 ? 'border border-[var(--border-strong)]' : ''
+                    }`}
+                  />
+                  <span>{MASTERY_META[lvl].shortLabel}</span>
+                </span>
+              ))}
+            </div>
+            <span>Selecciona 2+ palabras para traducir una frase</span>
           </div>
         </article>
 
-        {/* Right Panel: WordDrawer */}
+        {/* Desktop Sticky Right Word Inspector (never overlaps text!) */}
         <aside
           aria-live="polite"
-          className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 lg:sticky lg:top-6 shadow-[var(--shadow-card)] space-y-4"
+          aria-label="Inspector de traducción y tarjetas"
+          className="hidden lg:block lg:col-span-4 surface-card p-6 sticky top-8"
         >
-          {lookupLoading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-              <Loader2 className="w-5 h-5 animate-spin text-[#F97316]" />
-              <span>Consultando diccionario...</span>
-            </div>
-          ) : lookupError ? (
-            <div className="p-3 rounded-lg bg-[var(--state-error-bg)] border border-[var(--state-error-border)] text-xs text-[var(--state-error-text)]">
-              {lookupError}
-            </div>
-          ) : selectedEntry ? (
-            <>
-              <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--border-default)]">
-                <div className="min-w-0">
-                  <h2
-                    dir={text.isRtl ? 'rtl' : 'ltr'}
-                    className="text-xl font-semibold text-[var(--text-primary)] break-words"
-                  >
-                    {selectedEntry.displayTerm}
-                  </h2>
-                  {selectedEntry.phonetic && (
-                    <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">
-                      {selectedEntry.phonetic}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => speakWord(selectedEntry.displayTerm)}
-                    title="Escuchar pronunciación"
-                    aria-label="Escuchar pronunciación"
-                    className="w-8 h-8 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] flex items-center justify-center transition-colors"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingManual((v) => !v)}
-                    title="Editar traducción o nota personal"
-                    aria-label="Editar traducción o nota personal"
-                    className="w-8 h-8 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] flex items-center justify-center transition-colors"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {editingManual ? (
-                <form onSubmit={handleSaveManualEdit} className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="drawer-manual-translation"
-                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
-                    >
-                      Traducción personalizada
-                    </label>
-                    <input
-                      id="drawer-manual-translation"
-                      type="text"
-                      value={manualTranslation}
-                      onChange={(e) => setManualTranslation(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="drawer-custom-note"
-                      className="block text-xs font-medium text-[var(--text-muted)] mb-1"
-                    >
-                      Nota personal (aparece en SRS)
-                    </label>
-                    <textarea
-                      id="drawer-custom-note"
-                      rows={3}
-                      value={customNote}
-                      onChange={(e) => setCustomNote(e.target.value)}
-                      placeholder="Ej. Se usa en contextos formales..."
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] text-xs text-[var(--text-primary)]"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingManual(false)}
-                      className="px-3 py-1.5 rounded-lg border border-[var(--border-default)] text-xs font-medium"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingNote}
-                      className="px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium"
-                    >
-                      {savingNote ? 'Guardando...' : 'Guardar'}
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wide text-[var(--text-muted)] font-medium">
-                      Traducción
-                    </p>
-                    <p className="text-base font-semibold text-[var(--text-primary)] mt-1">
-                      {selectedEntry.translation}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      {[selectedEntry.partOfSpeech, `fuente: ${selectedEntry.source}`]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </div>
-
-                  {selectedEntry.explanation && (
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wide text-[var(--text-muted)] font-medium">
-                        Definición
-                      </p>
-                      <p className="text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        {selectedEntry.explanation}
-                      </p>
-                    </div>
-                  )}
-
-                  {selectedEntry.example && (
-                    <div className="p-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)]">
-                      <p className="text-xs text-[var(--text-muted)] font-medium mb-1">
-                        Ejemplo
-                      </p>
-                      <p
-                        dir={text.isRtl ? 'rtl' : 'ltr'}
-                        className="text-sm italic text-[var(--text-primary)]"
-                      >
-                        {selectedEntry.example}
-                      </p>
-                    </div>
-                  )}
-
-                  {selectedEntry.customNote && (
-                    <div className="p-3 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)]">
-                      <p className="text-xs text-[var(--accent-text)] font-medium mb-0.5">
-                        Tu nota
-                      </p>
-                      <p className="text-xs text-[var(--text-primary)]">
-                        {selectedEntry.customNote}
-                      </p>
-                    </div>
-                  )}
-
-                  {noteSavedFlash && (
-                    <p className="inline-flex items-center gap-1 text-xs text-[var(--state-success-text)]">
-                      <Check className="w-3.5 h-3.5" /> Guardado correctamente
-                    </p>
-                  )}
-                </>
-              )}
-
-              <div className="pt-2 border-t border-[var(--border-default)] space-y-2">
-                {(() => {
-                  const currentLevel = getWordMasteryLevel(
-                    selectedEntry.normalizedTerm,
-                    selectedEntry.status
-                  );
-                  return (
-                    <>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[var(--text-muted)] font-medium">
-                          Nivel de dominio (atajos 1–5)
-                        </span>
-                        <span className="font-semibold text-[var(--accent-text)] tabular-nums">
-                          {currentLevel}/5
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {MASTERY_LEVELS.map((lvl) => {
-                          const active = currentLevel === lvl;
-                          return (
-                            <button
-                              key={lvl}
-                              type="button"
-                              disabled={statusSaving}
-                              title={MASTERY_META[lvl].label}
-                              aria-label={`Nivel ${lvl}: ${MASTERY_META[lvl].label}`}
-                              aria-pressed={active}
-                              onClick={() => void handleMasteryChange(lvl)}
-                              className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                                active
-                                  ? 'bg-[#F97316] border-[#F97316] text-white'
-                                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                              }`}
-                            >
-                              {lvl}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {MASTERY_META[currentLevel].label} — {MASTERY_META[currentLevel].description}
-                      </p>
-                    </>
-                  );
-                })()}
-              </div>
-            </>
-          ) : (
-            <div className="py-10 text-center space-y-2">
-              <p className="text-sm font-medium text-[var(--text-primary)]">
-                Haz clic en cualquier palabra
-              </p>
-              <p className="text-xs text-[var(--text-muted)]">
-                Verás su traducción, fonética, pronunciación y podrás ajustar su dominio del 1 al 5.
-              </p>
-            </div>
-          )}
+          {renderWordInspectorContent(false)}
         </aside>
       </div>
 
-      {/* Mobile Bottom Sheet for Phrase / Sentence Translation (no scroll-up) */}
+      {/* Mobile / Tablet Floating Translation & Flashcard Sheet (above Audio Dock) */}
+      {mobileInspectorOpen && selectedEntry && !selectedPhrase && (
+        <div
+          dir="ltr"
+          role="dialog"
+          aria-label="Traducción y tarjeta de la palabra"
+          data-testid="mobile-word-inspector"
+          className="lg:hidden popover-enter fixed inset-x-3 bottom-28 sm:bottom-24 z-40 max-h-[65vh] overflow-y-auto subtle-scroll bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] p-5"
+        >
+          {renderWordInspectorContent(true)}
+        </div>
+      )}
+
+      {/* Mobile Bottom Sheet for Phrase / Sentence Selection */}
       {selectedPhrase && (
         <div
           dir="ltr"
           role="dialog"
           aria-label="Traducción de la frase seleccionada"
           data-testid="phrase-translation-sheet-mobile"
-          className="sm:hidden popover-enter fixed inset-x-3 bottom-24 z-40 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] p-4 space-y-2.5"
+          className="sm:hidden popover-enter fixed inset-x-3 bottom-28 z-40 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] p-4 space-y-3"
         >
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
+            <p className="font-reader text-sm text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
               &ldquo;{selectedPhrase.phrase}&rdquo;
             </p>
             <button
               type="button"
               onClick={() => setSelectedPhrase(null)}
               aria-label="Cerrar traducción de frase"
-              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2325,21 +2410,34 @@ export function ReaderClient({
           {selectedPhrase.translation ? (
             <div className="space-y-2.5">
               <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
-                <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-[var(--accent-text)]">
                   Traducción
                 </p>
                 <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                   {selectedPhrase.translation}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => readFromPhrase(selectedPhrase.phrase)}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium transition-colors"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                <span>Leer desde aquí</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={selectedPhrase.savingCard || selectedPhrase.savedToCards}
+                  onClick={() => void handleSavePhraseToCards()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
+                >
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {selectedPhrase.savedToCards ? 'Guardada' : 'Guardar tarjeta'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                  className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" aria-hidden="true" />
+                  <span>Leer</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex items-center gap-2">
@@ -2347,7 +2445,7 @@ export function ReaderClient({
                 type="button"
                 disabled={selectedPhrase.loading}
                 onClick={() => void handleTranslateInlinePhrase()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-60 text-white text-xs font-medium transition-all"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white text-xs font-semibold transition-all"
               >
                 {selectedPhrase.loading && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -2360,9 +2458,9 @@ export function ReaderClient({
                 type="button"
                 onClick={() => readFromPhrase(selectedPhrase.phrase)}
                 aria-label="Leer desde esta frase"
-                className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs font-medium text-[var(--text-secondary)] shrink-0"
+                className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-secondary)] shrink-0"
               >
-                <Play className="w-3.5 h-3.5 fill-current text-[#F97316]" aria-hidden="true" />
+                <Play className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" aria-hidden="true" />
                 <span>Leer</span>
               </button>
             </div>
@@ -2370,9 +2468,10 @@ export function ReaderClient({
         </div>
       )}
 
-      {/* LingQ-style Sticky Bottom Lesson Audio Dock */}
+      {/* Sticky Bottom Studio Audio Dock */}
       <LessonAudioDock
         textId={text.id}
+        focusMode={focusMode}
         readingMode={readingMode}
         onReadingModeChange={handleReadingModeChange}
         audioStatus={audioStatus}
@@ -2396,6 +2495,7 @@ export function ReaderClient({
         onToggleBrowserSpeech={toggleBrowserFallbackSpeech}
         browserSpeechActive={browserSpeechActive}
         audioError={audioError}
+        timingsSource={timingsSource}
       />
     </div>
   );

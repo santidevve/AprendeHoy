@@ -13,6 +13,7 @@ import type {
   SubmitReviewInput,
   SubmitReviewResult,
 } from "@/types/domain";
+import { deriveMasteryLevel } from "@/lib/mastery";
 import {
   getDemoStore,
 } from "../demoStore";
@@ -29,6 +30,39 @@ import {
 /* -------------------------------------------------------------------------- */
 /* 6. SRS Review Queue & Submission                                            */
 /* -------------------------------------------------------------------------- */
+
+function mapRowToReviewCard(
+  uv: UserVocabularyRow,
+  term: VocabularyTermRow,
+  lang: { code: string; is_rtl: boolean } | undefined
+): DueReviewCard {
+  return {
+    userVocabularyId: uv.id,
+    vocabularyTermId: term.id,
+    languageId: term.language_id,
+    languageCode: lang?.code ?? "en",
+    isRtl: lang?.is_rtl ?? false,
+    displayTerm: term.display_term,
+    normalizedTerm: term.normalized_term,
+    phonetic: term.phonetic,
+    partOfSpeech: term.part_of_speech,
+    translation: uv.custom_translation?.trim() || term.cached_translation,
+    explanation: term.cached_explanation,
+    example: term.cached_example,
+    customNote: uv.custom_note,
+    status: uv.status,
+    masteryLevel: deriveMasteryLevel({
+      mastery_level: uv.mastery_level,
+      status: uv.status,
+      repetitions: uv.repetitions,
+      interval_days: uv.interval_days,
+    }),
+    easeFactor: uv.ease_factor,
+    intervalDays: uv.interval_days,
+    repetitions: uv.repetitions,
+    nextReviewAt: uv.next_review_at,
+  };
+}
 
 export async function countDueReviewCards(
   userId: string,
@@ -103,29 +137,9 @@ export async function listDueReviewCards(
           Date.parse(a.uv.next_review_at) - Date.parse(b.uv.next_review_at)
       )
       .slice(0, limit)
-      .map(({ uv, term }) => {
-        const lang = langsById.get(term.language_id);
-        return {
-          userVocabularyId: uv.id,
-          vocabularyTermId: term.id,
-          languageId: term.language_id,
-          languageCode: lang?.code ?? "en",
-          isRtl: lang?.is_rtl ?? false,
-          displayTerm: term.display_term,
-          normalizedTerm: term.normalized_term,
-          phonetic: term.phonetic,
-          partOfSpeech: term.part_of_speech,
-          translation: term.cached_translation,
-          explanation: term.cached_explanation,
-          example: term.cached_example,
-          customNote: uv.custom_note,
-          status: uv.status,
-          easeFactor: uv.ease_factor,
-          intervalDays: uv.interval_days,
-          repetitions: uv.repetitions,
-          nextReviewAt: uv.next_review_at,
-        };
-      });
+      .map(({ uv, term }) =>
+        mapRowToReviewCard(uv, term, langsById.get(term.language_id))
+      );
   }
 
   const supabase = await createClient();
@@ -158,27 +172,70 @@ export async function listDueReviewCards(
   for (const row of (cardsRes.data ?? []) as JoinedCardRow[]) {
     const term = unwrapRelation(row.vocabulary_terms);
     if (!term) continue;
-    const lang = langsById.get(term.language_id);
-    cards.push({
-      userVocabularyId: row.id,
-      vocabularyTermId: term.id,
-      languageId: term.language_id,
-      languageCode: lang?.code ?? "en",
-      isRtl: lang?.is_rtl ?? false,
-      displayTerm: term.display_term,
-      normalizedTerm: term.normalized_term,
-      phonetic: term.phonetic,
-      partOfSpeech: term.part_of_speech,
-      translation: term.cached_translation,
-      explanation: term.cached_explanation,
-      example: term.cached_example,
-      customNote: row.custom_note,
-      status: row.status,
-      easeFactor: row.ease_factor,
-      intervalDays: row.interval_days,
-      repetitions: row.repetitions,
-      nextReviewAt: row.next_review_at,
-    });
+    cards.push(mapRowToReviewCard(row, term, langsById.get(term.language_id)));
+  }
+  return cards;
+}
+
+export async function listSavedVocabularyCards(
+  userId: string,
+  languageId?: number,
+  limit = 120
+): Promise<DueReviewCard[]> {
+  if (!isSupabaseConfigured()) {
+    const store = getDemoStore();
+    const termsById = new Map(store.vocabularyTerms.map((t) => [t.id, t]));
+    const langsById = new Map(store.languages.map((l) => [l.id, l]));
+
+    return store.userVocabulary
+      .filter(
+        (uv) =>
+          uv.user_id === userId &&
+          (uv.status === "learning" || uv.status === "known")
+      )
+      .map((uv) => ({ uv, term: termsById.get(uv.vocabulary_term_id) }))
+      .filter(
+        (pair): pair is { uv: UserVocabularyRow; term: VocabularyTermRow } =>
+          pair.term !== undefined &&
+          (languageId === undefined || pair.term.language_id === languageId)
+      )
+      .sort((a, b) => Date.parse(b.uv.updated_at) - Date.parse(a.uv.updated_at))
+      .slice(0, limit)
+      .map(({ uv, term }) =>
+        mapRowToReviewCard(uv, term, langsById.get(term.language_id))
+      );
+  }
+
+  const supabase = await createClient();
+  let query = supabase
+    .from("user_vocabulary")
+    .select("*, vocabulary_terms!inner(*)")
+    .eq("user_id", userId)
+    .in("status", ["learning", "known"])
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+
+  if (languageId !== undefined) {
+    query = query.eq("vocabulary_terms.language_id", languageId);
+  }
+
+  const [cardsRes, languages] = await Promise.all([query, getLanguages()]);
+  if (cardsRes.error) {
+    throw new Error(
+      `Error al obtener tarjetas guardadas: ${cardsRes.error.message}`
+    );
+  }
+
+  const langsById = new Map(languages.map((l) => [l.id, l]));
+  interface JoinedCardRow extends UserVocabularyRow {
+    vocabulary_terms: VocabularyTermRow | VocabularyTermRow[];
+  }
+
+  const cards: DueReviewCard[] = [];
+  for (const row of (cardsRes.data ?? []) as JoinedCardRow[]) {
+    const term = unwrapRelation(row.vocabulary_terms);
+    if (!term) continue;
+    cards.push(mapRowToReviewCard(row, term, langsById.get(term.language_id)));
   }
   return cards;
 }
@@ -191,6 +248,13 @@ export async function submitReview(
   const nowIso = new Date().toISOString();
   const todayIso = await getUserStudyDayString(userId);
   const safeElapsed = Math.max(0, Math.min(300, Math.round(input.elapsedSeconds)));
+  const derivedNextMastery =
+    input.masteryLevel ??
+    deriveMasteryLevel({
+      status: input.newStatus ?? "learning",
+      repetitions: input.repetitions,
+      interval_days: input.intervalDays,
+    });
 
   if (!isSupabaseConfigured()) {
     const store = getDemoStore();
@@ -209,6 +273,7 @@ export async function submitReview(
     card.interval_days = input.intervalDays;
     card.repetitions = input.repetitions;
     card.next_review_at = input.nextReviewAt;
+    card.mastery_level = derivedNextMastery;
     if (input.newStatus) {
       card.status = input.newStatus;
       if (input.newStatus === "known" && !card.learned_at) {
@@ -274,6 +339,7 @@ export async function submitReview(
     interval_days: input.intervalDays,
     repetitions: input.repetitions,
     next_review_at: input.nextReviewAt,
+    mastery_level: derivedNextMastery,
   };
   if (input.newStatus) {
     updatePayload.status = input.newStatus;

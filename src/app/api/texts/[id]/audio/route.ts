@@ -130,10 +130,15 @@ export async function POST(
       const signedUrl =
         (await getTextAudioSignedUrl(auth.user.id, id, 3600)) ??
         `/api/texts/${id}/audio`;
+      const storedTimings = text.audio_timings ?? null;
       return NextResponse.json({
         audioStatus: 'ready',
         audioUrl: signedUrl,
         durationSeconds: text.audio_duration_seconds,
+        timings: storedTimings?.timings,
+        timingsSource: storedTimings?.timingsSource,
+        wordTimings: storedTimings?.wordTimings,
+        wordTimingsSource: storedTimings?.wordTimingsSource,
         cached: true,
       });
     }
@@ -153,11 +158,19 @@ export async function POST(
     // failing MS Edge endpoint never burns the learner's daily audio budget.
     await enforceDailyRateLimit(auth.user.id, 'tts_syntheses');
 
+    const audioTimingsPayload = {
+      timings: synthesized.timings,
+      timingsSource: synthesized.timingsSource,
+      wordTimings: synthesized.wordTimings,
+      wordTimingsSource: synthesized.wordTimingsSource,
+    };
+
     const saved = await saveTextAudio(
       auth.user.id,
       id,
       synthesized.buffer,
-      synthesized.durationSeconds
+      synthesized.durationSeconds,
+      audioTimingsPayload
     );
 
     return NextResponse.json({

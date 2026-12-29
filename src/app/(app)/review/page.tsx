@@ -5,6 +5,7 @@ import {
   getCurrentUser,
   getProfileAndActiveLanguage,
   listDueReviewCards,
+  listSavedVocabularyCards,
 } from '@/lib/data/repository';
 import { sortDueCardsByPriority } from '@/lib/wordPriority';
 
@@ -19,7 +20,15 @@ export default async function ReviewPage() {
   if (!user) redirect('/login');
 
   const { activeLanguage } = await getProfileAndActiveLanguage(user.id);
-  const cards = await listDueReviewCards(user.id, activeLanguage.languageId, 50);
+  const [cards, savedCards] = await Promise.all([
+    listDueReviewCards(user.id, activeLanguage.languageId, 50),
+    listSavedVocabularyCards(user.id, activeLanguage.languageId, 120),
+  ]);
 
-  return <ReviewClient initialCards={sortDueCardsByPriority(cards)} />;
+  return (
+    <ReviewClient
+      initialCards={sortDueCardsByPriority(cards)}
+      initialSavedCards={savedCards}
+    />
+  );
 }

@@ -68,6 +68,7 @@ export async function POST(request: Request) {
       targetLangCode,
       translation: payload.translation,
       status: resolvedStatus,
+      masteryLevel: resolvedMasteryLevel,
     });
 
     if (!updated) {
@@ -102,10 +103,18 @@ export async function POST(request: Request) {
       }
     }
 
+    const effectiveTranslation =
+      updated.userVocabulary.custom_translation?.trim() ||
+      finalTerm.cached_translation;
+
     const dueCount = await countDueReviewCards(auth.user.id, activeLanguage.languageId);
     return NextResponse.json({
       ...updated,
-      term: finalTerm,
+      term: {
+        ...finalTerm,
+        cached_translation: effectiveTranslation,
+      },
+      translation: effectiveTranslation,
       masteryLevel: resolvedMasteryLevel,
       dueCount,
     });

@@ -17,6 +17,11 @@ import type {
   VocabMapEntry,
 } from "@/types/domain";
 import {
+  deriveMasteryLevel,
+  statusToDefaultMasteryLevel,
+  type MasteryLevel,
+} from "@/lib/mastery";
+import {
   getDemoStore,
 } from "../demoStore";
 import {
@@ -32,6 +37,14 @@ import {
 /* 5. Vocabulary Lookup, Status, Notes & Export                                */
 /* -------------------------------------------------------------------------- */
 
+function resolveEffectiveTranslation(
+  userVocab: Pick<UserVocabularyRow, "custom_translation"> | null | undefined,
+  term: Pick<VocabularyTermRow, "cached_translation">
+): string {
+  const custom = userVocab?.custom_translation?.trim();
+  return custom || term.cached_translation;
+}
+
 export async function getVocabularyMapForLanguage(
   userId: string,
   languageId: number
@@ -45,21 +58,30 @@ export async function getVocabularyMapForLanguage(
       if (uv.user_id !== userId) continue;
       const term = termsById.get(uv.vocabulary_term_id);
       if (!term || term.language_id !== languageId) continue;
+      const masteryLevel = deriveMasteryLevel({
+        mastery_level: uv.mastery_level,
+        status: uv.status,
+        repetitions: uv.repetitions,
+        interval_days: uv.interval_days,
+      });
       result[term.normalized_term] = {
         userVocabularyId: uv.id,
         vocabularyTermId: term.id,
         normalizedTerm: term.normalized_term,
         displayTerm: term.display_term,
         status: uv.status,
+        masteryLevel,
+        customTranslation: uv.custom_translation ?? null,
         customNote: uv.custom_note,
-        translation: term.cached_translation,
+        translation: resolveEffectiveTranslation(uv, term),
         phonetic: term.phonetic,
         partOfSpeech: term.part_of_speech,
         explanation: term.cached_explanation,
         example: term.cached_example,
-        source: term.source,
+        source: uv.custom_translation?.trim() ? "manual" : term.source,
         easeFactor: uv.ease_factor,
         intervalDays: uv.interval_days,
+        repetitions: uv.repetitions,
       };
     }
     return result;
@@ -83,21 +105,30 @@ export async function getVocabularyMapForLanguage(
   for (const row of (data ?? []) as JoinedUserVocab[]) {
     const term = unwrapRelation(row.vocabulary_terms);
     if (!term) continue;
+    const masteryLevel = deriveMasteryLevel({
+      mastery_level: row.mastery_level,
+      status: row.status,
+      repetitions: row.repetitions,
+      interval_days: row.interval_days,
+    });
     result[term.normalized_term] = {
       userVocabularyId: row.id,
       vocabularyTermId: term.id,
       normalizedTerm: term.normalized_term,
       displayTerm: term.display_term,
       status: row.status,
+      masteryLevel,
+      customTranslation: row.custom_translation ?? null,
       customNote: row.custom_note,
-      translation: term.cached_translation,
+      translation: resolveEffectiveTranslation(row, term),
       phonetic: term.phonetic,
       partOfSpeech: term.part_of_speech,
       explanation: term.cached_explanation,
       example: term.cached_example,
-      source: term.source,
+      source: row.custom_translation?.trim() ? "manual" : term.source,
       easeFactor: row.ease_factor,
       intervalDays: row.interval_days,
+      repetitions: row.repetitions,
     };
   }
 
@@ -312,6 +343,8 @@ export async function upsertUserVocabularyStatus(
       (uv) => uv.user_id === userId && uv.vocabulary_term_id === term.id
     );
     const prevStatus = existing?.status ?? null;
+    const resolvedMastery: MasteryLevel =
+      input.masteryLevel ?? statusToDefaultMasteryLevel(input.status);
 
     if (!existing) {
       existing = {
@@ -319,6 +352,8 @@ export async function upsertUserVocabularyStatus(
         user_id: userId,
         vocabulary_term_id: term.id,
         status: input.status,
+        mastery_level: resolvedMastery,
+        custom_translation: null,
         custom_note: null,
         ease_factor: 2.5,
         interval_days: 0,
@@ -331,6 +366,7 @@ export async function upsertUserVocabularyStatus(
       store.userVocabulary.push(existing);
     } else {
       existing.status = input.status;
+      existing.mastery_level = resolvedMastery;
       if (input.status === "known") {
         existing.learned_at = existing.learned_at ?? nowIso;
       } else if (input.status === "learning") {
@@ -414,6 +450,8 @@ export async function upsertUserVocabularyStatus(
 
   const existing = (existingData as UserVocabularyRow | null) ?? null;
   const prevStatus = existing?.status ?? null;
+  const resolvedMastery: MasteryLevel =
+    input.masteryLevel ?? statusToDefaultMasteryLevel(input.status);
 
   const nextLearnedAt =
     input.status === "known" ? (existing?.learned_at ?? nowIso) : null;
@@ -429,6 +467,8 @@ export async function upsertUserVocabularyStatus(
         user_id: userId,
         vocabulary_term_id: term.id,
         status: input.status,
+        mastery_level: resolvedMastery,
+        custom_translation: existing?.custom_translation ?? null,
         custom_note: existing?.custom_note ?? null,
         ease_factor: existing?.ease_factor ?? 2.5,
         interval_days: existing?.interval_days ?? 0,
@@ -477,6 +517,7 @@ export async function updateUserVocabularyNote(
 ): Promise<UserVocabularyRow | null> {
   const nowIso = new Date().toISOString();
   const cleanNote = input.customNote.trim() || null;
+  const cleanedManual = input.manualTranslation?.trim() || null;
 
   if (!isSupabaseConfigured()) {
     const store = getDemoStore();
@@ -485,27 +526,29 @@ export async function updateUserVocabularyNote(
     );
     if (!term) return null;
 
-    if (
-      input.manualTranslation !== undefined &&
-      term.cached_translation === "" &&
-      term.source === "manual"
-    ) {
-      const cleanedManual = input.manualTranslation.trim();
-      if (cleanedManual) {
-        term.cached_translation = cleanedManual;
-        term.updated_at = nowIso;
-      }
+    if (cleanedManual && term.cached_translation === "" && term.source === "manual") {
+      term.cached_translation = cleanedManual;
+      term.updated_at = nowIso;
     }
 
     let existing = store.userVocabulary.find(
       (uv) => uv.user_id === userId && uv.vocabulary_term_id === term.id
     );
+    const nextCustomTranslation =
+      input.manualTranslation !== undefined
+        ? cleanedManual && cleanedManual !== term.cached_translation
+          ? cleanedManual
+          : null
+        : (existing?.custom_translation ?? null);
+
     if (!existing) {
       existing = {
         id: crypto.randomUUID(),
         user_id: userId,
         vocabulary_term_id: term.id,
         status: "new",
+        mastery_level: 1,
+        custom_translation: nextCustomTranslation,
         custom_note: cleanNote,
         ease_factor: 2.5,
         interval_days: 0,
@@ -518,6 +561,7 @@ export async function updateUserVocabularyNote(
       store.userVocabulary.push(existing);
     } else {
       existing.custom_note = cleanNote;
+      existing.custom_translation = nextCustomTranslation;
       existing.updated_at = nowIso;
     }
 
@@ -543,9 +587,14 @@ export async function updateUserVocabularyNote(
 
   const existing = (existingData as UserVocabularyRow | null) ?? null;
 
-  const noteToPersist =
-    cleanNote ??
-    (input.manualTranslation?.trim() ? input.manualTranslation.trim() : null);
+  // Store personalized translation on user_vocabulary so each learner owns their override
+  // without mutating the shared vocabulary_terms dictionary cache.
+  const nextCustomTranslation =
+    input.manualTranslation !== undefined
+      ? cleanedManual && cleanedManual !== term.cached_translation
+        ? cleanedManual
+        : null
+      : (existing?.custom_translation ?? null);
 
   const { data: upserted, error } = await supabase
     .from("user_vocabulary")
@@ -554,7 +603,11 @@ export async function updateUserVocabularyNote(
         user_id: userId,
         vocabulary_term_id: term.id,
         status: existing?.status ?? "new",
-        custom_note: noteToPersist,
+        mastery_level:
+          existing?.mastery_level ??
+          statusToDefaultMasteryLevel(existing?.status ?? "new"),
+        custom_translation: nextCustomTranslation,
+        custom_note: cleanNote,
         ease_factor: existing?.ease_factor ?? 2.5,
         interval_days: existing?.interval_days ?? 0,
         repetitions: existing?.repetitions ?? 0,
@@ -594,7 +647,7 @@ export async function listExportVocabulary(
       .sort((a, b) => Date.parse(b.uv.updated_at) - Date.parse(a.uv.updated_at))
       .map(({ uv, term }) => ({
         term: term.display_term,
-        translation: term.cached_translation,
+        translation: resolveEffectiveTranslation(uv, term),
         phonetic: term.phonetic,
         partOfSpeech: term.part_of_speech,
         explanation: term.cached_explanation,
@@ -637,7 +690,7 @@ export async function listExportVocabulary(
     if (!term) continue;
     rows.push({
       term: term.display_term,
-      translation: term.cached_translation,
+      translation: resolveEffectiveTranslation(row, term),
       phonetic: term.phonetic,
       partOfSpeech: term.part_of_speech,
       explanation: term.cached_explanation,

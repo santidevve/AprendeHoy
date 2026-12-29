@@ -86,22 +86,22 @@ export function DashboardClient({
       : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {/* Header + Range Selector */}
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            ¡Hola, {user.name.split(' ')[0]}!
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            Hola, {user.name.split(' ')[0]}
           </h1>
-          <p className="text-sm text-[var(--text-muted)] mt-0.5">
-            Resumen diario y evolución en {activeLanguage.name} ({activeLanguage.level})
+          <p className="text-sm text-[var(--text-muted)]">
+            Tu progreso diario en {activeLanguage.name} · Nivel {activeLanguage.level}
           </p>
         </div>
 
         <div
           role="group"
           aria-label="Rango de estadísticas"
-          className="inline-flex items-center p-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] self-start"
+          className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] shadow-2xs self-start"
         >
           {(['7d', '30d', '90d'] as StatsRange[]).map((r) => (
             <button
@@ -109,9 +109,9 @@ export function DashboardClient({
               type="button"
               onClick={() => handleRangeChange(r)}
               disabled={loadingRange}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                 range === r
-                  ? 'bg-[#F97316] text-white'
+                  ? 'bg-[var(--accent-primary)] text-white shadow-2xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -121,115 +121,73 @@ export function DashboardClient({
         </div>
       </header>
 
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Palabras conocidas
-          </p>
-          <p className="text-2xl font-semibold mt-1.5 tabular-nums text-[var(--text-primary)]">
-            {stats.knownTotal}
-          </p>
-          <p className="text-xs text-[var(--accent-text)] mt-1 font-medium">
-            +{stats.knownDeltaInRange} en {range}
-          </p>
-        </div>
-
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Aprendiendo
-          </p>
-          <p className="text-2xl font-semibold mt-1.5 tabular-nums text-[var(--text-primary)]">
-            {stats.learningTotal}
-          </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            Activas en tus lecturas
-          </p>
-        </div>
-
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Por repasar hoy
-          </p>
-          <p className="text-2xl font-semibold mt-1.5 tabular-nums text-[var(--accent-text)]">
-            {stats.dueTodayCount}
-          </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {stats.dueTodayCount > 0
-              ? `Est. ~${stats.estimatedReviewMinutes} min (SRS)`
-              : '¡Todo al día!'}
-          </p>
-        </div>
-
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-4 shadow-[var(--shadow-card)]">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Retención SRS
-          </p>
-          <p className="text-2xl font-semibold mt-1.5 tabular-nums text-[var(--text-primary)]">
-            {stats.retentionRate !== null ? `${stats.retentionRate}%` : '—'}
-          </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            {stats.reviewsInRange} repasos en {range}
-          </p>
-        </div>
-      </div>
-
-      {/* Continue Reading + SRS Daily Action */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Primary Action Strip: Continue Reading + Daily SRS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 surface-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           {recentText ? (
             <>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="text-xs font-medium text-[var(--text-muted)]">
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
                     Continúa leyendo
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                    {SOURCE_LABELS[recentText.source] ?? recentText.source}
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                    {SOURCE_LABELS[recentText.source] ?? recentText.source} · {recentText.level}
                   </span>
                   {recentText.audio_status === 'ready' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]">
                       <Volume2 className="w-3 h-3" aria-hidden="true" />
                       Audio listo
                     </span>
                   )}
                 </div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)] truncate">
+
+                <h2 className="text-xl font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
                   {recentText.title}
                 </h2>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  {recentText.level} · {recentText.estimatedMinutes} min ·{' '}
-                  {recentText.knownPercentage}% palabras conocidas
+
+                <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                  {recentText.estimatedMinutes} min de lectura ·{' '}
+                  <strong className="text-[var(--text-secondary)] font-semibold">
+                    {recentText.knownPercentage}%
+                  </strong>{' '}
+                  vocabulario conocido
                 </p>
-                <div className="mt-3 w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#F97316] transition-all"
-                    style={{ width: `${Math.max(4, recentText.last_read_progress)}%` }}
-                  />
+
+                <div className="pt-1.5 flex items-center gap-3">
+                  <div className="flex-1 h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
+                      style={{ width: `${Math.max(4, recentText.last_read_progress)}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums shrink-0">
+                    {recentText.last_read_progress}%
+                  </span>
                 </div>
               </div>
 
               <Link
                 href={`/texts/${recentText.id}`}
-                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] text-white text-sm font-medium transition-all"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] text-white text-sm font-semibold shadow-xs transition-all"
               >
                 <BookOpen className="w-4 h-4" aria-hidden="true" />
-                <span>Seguir leyendo</span>
+                <span>Abrir lector</span>
               </Link>
             </>
           ) : (
-            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold text-[var(--text-primary)]">
-                  Aún no tienes lecturas en {activeLanguage.name}
+            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+              <div className="space-y-1.5">
+                <p className="text-base font-semibold text-[var(--text-primary)]">
+                  Tu biblioteca en {activeLanguage.name} está lista
                 </p>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Importa cualquier artículo pegando una URL o sube un archivo .txt / .srt.
+                <p className="text-sm text-[var(--text-muted)] max-w-md">
+                  Importa un artículo web, sube un archivo .pdf, .txt o .srt, o pega un texto para empezar a leer con audio y diccionario.
                 </p>
               </div>
               <Link
                 href="/texts"
-                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-medium transition-colors"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold transition-colors"
               >
                 <span>Ir a Lecturas</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -238,65 +196,128 @@ export function DashboardClient({
           )}
         </div>
 
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4">
-          <div>
-            <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-              <span>
-                Meta diaria · {stats.todayMinutes} / {stats.dailyGoalMinutes} min
+        <div className="lg:col-span-4 surface-card p-6 sm:p-7 flex flex-col justify-between gap-5">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-muted)] font-medium">
+                Meta hoy ·{' '}
+                <strong className="text-[var(--text-primary)] tabular-nums">
+                  {stats.todayMinutes}/{stats.dailyGoalMinutes} min
+                </strong>
               </span>
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-text)]">
-                <Flame className="w-3.5 h-3.5 text-[#F97316]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent-text)] tabular-nums">
+                <Flame className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                 {stats.streakDays}d
               </span>
             </div>
-            <div className="mt-2 w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+
+            <div className="w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#F97316]"
+                className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
                 style={{ width: `${goalPct}%` }}
               />
             </div>
-            <h2 className="text-base font-semibold text-[var(--text-primary)] mt-3">
-              {stats.dueTodayCount > 0
-                ? `Repasar ${stats.dueTodayCount} tarjetas (SRS)`
-                : 'Sesión SRS al día'}
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              Refuerza el vocabulario marcado como aprendiendo con SM-2.
-            </p>
+
+            <div className="pt-1">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                {stats.dueTodayCount > 0
+                  ? `${stats.dueTodayCount} tarjetas por repasar`
+                  : 'Repaso SRS al día'}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+                {stats.dueTodayCount > 0
+                  ? `Aproximadamente ${stats.estimatedReviewMinutes} min para reforzar tu vocabulario.`
+                  : 'Guarda palabras desde el lector para repasarlas con SM-2.'}
+              </p>
+            </div>
           </div>
+
           <Link
             href="/review"
-            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#F97316] text-[var(--accent-text)] hover:bg-[var(--accent-soft-bg)] text-sm font-medium transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] text-sm font-semibold transition-colors"
           >
             <Layers className="w-4 h-4" aria-hidden="true" />
-            <span>{stats.dueTodayCount > 0 ? 'Empezar repaso' : 'Abrir repaso SRS'}</span>
+            <span>{stats.dueTodayCount > 0 ? 'Empezar repaso' : 'Ver mis tarjetas'}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
         </div>
       </div>
 
+      {/* 4 KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div className="surface-card p-5 sm:p-6">
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            Palabras conocidas
+          </p>
+          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+            {stats.knownTotal}
+          </p>
+          <p className="text-xs text-[var(--accent-text)] mt-1.5 font-medium tabular-nums">
+            +{stats.knownDeltaInRange} en {range}
+          </p>
+        </div>
+
+        <div className="surface-card p-5 sm:p-6">
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            En aprendizaje
+          </p>
+          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+            {stats.learningTotal}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] mt-1.5">
+            Activas en tarjetas SRS
+          </p>
+        </div>
+
+        <div className="surface-card p-5 sm:p-6">
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            Pendientes hoy
+          </p>
+          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--accent-text)]">
+            {stats.dueTodayCount}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] mt-1.5">
+            {stats.dueTodayCount > 0
+              ? `~${stats.estimatedReviewMinutes} min estimados`
+              : '¡Todo completado!'}
+          </p>
+        </div>
+
+        <div className="surface-card p-5 sm:p-6">
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            Retención SRS
+          </p>
+          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+            {stats.retentionRate !== null ? `${stats.retentionRate}%` : '—'}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums">
+            {stats.reviewsInRange} repasos en {range}
+          </p>
+        </div>
+      </div>
+
       {/* Detailed Recharts Analytics */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)]">
-          <div className="flex items-center justify-between gap-2 mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="surface-card p-6">
+          <div className="flex items-center justify-between gap-2 mb-5">
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Minutos de estudio por día
               </h3>
-              <p className="text-xs text-[var(--text-muted)]">
-                Lectura real + repaso SRS (meta: {stats.dailyGoalMinutes} min)
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Lectura + repaso SRS · meta: {stats.dailyGoalMinutes} min
               </p>
             </div>
-            <span className="text-xs font-medium text-[var(--accent-text)] bg-[var(--accent-soft-bg)] px-2.5 py-1 rounded-full tabular-nums">
+            <span className="text-xs font-semibold text-[var(--accent-text)] bg-[var(--accent-soft-bg)] px-3 py-1 rounded-full tabular-nums">
               {stats.averageDailyMinutes} min/día
             </span>
           </div>
 
-          <div className="w-full h-52 min-w-0">
+          <div className="w-full h-56 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={stats.dailyMinutesSeries}
-                margin={{ top: 8, right: 6, left: -24, bottom: 0 }}
+                margin={{ top: 8, right: 16, left: -22, bottom: 0 }}
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
@@ -309,6 +330,7 @@ export function DashboardClient({
                   axisLine={false}
                   tickLine={false}
                   interval={0}
+                  padding={{ left: 6, right: 10 }}
                 />
                 <YAxis
                   tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
@@ -316,13 +338,14 @@ export function DashboardClient({
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'var(--bg-subtle)', opacity: 0.5 }}
+                  cursor={{ fill: 'var(--bg-subtle)', opacity: 0.6 }}
                   contentStyle={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-default)',
-                    borderRadius: '10px',
+                    borderRadius: '12px',
                     fontSize: '12px',
                     color: 'var(--text-primary)',
+                    boxShadow: 'var(--shadow-card)',
                   }}
                   formatter={(value) => [`${String(value ?? 0)} min`, 'Estudio']}
                   labelFormatter={(_, payload) =>
@@ -334,12 +357,12 @@ export function DashboardClient({
                   stroke="var(--border-strong)"
                   strokeDasharray="4 4"
                 />
-                <Bar dataKey="minutes" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                <Bar dataKey="minutes" radius={[6, 6, 0, 0]} maxBarSize={28}>
                   {stats.dailyMinutesSeries.map((entry) => (
                     <Cell
                       key={entry.date}
                       fill={
-                        entry.metGoal ? '#F97316' : 'var(--accent-chart-muted)'
+                        entry.metGoal ? 'var(--accent-primary)' : 'var(--accent-chart-muted)'
                       }
                     />
                   ))}
@@ -349,32 +372,32 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 shadow-[var(--shadow-card)]">
-          <div className="flex items-center justify-between gap-2 mb-4">
+        <div className="surface-card p-6">
+          <div className="flex items-center justify-between gap-2 mb-5">
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Palabras conocidas acumuladas
               </h3>
-              <p className="text-xs text-[var(--text-muted)]">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Progreso consolidado en {activeLanguage.name}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-2.5 py-1 rounded-full tabular-nums">
-              <TrendingUp className="w-3 h-3 text-[#F97316]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-3 py-1 rounded-full tabular-nums">
+              <TrendingUp className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
               +{stats.knownDeltaInRange} en {range}
             </span>
           </div>
 
-          <div className="w-full h-52 min-w-0">
+          <div className="w-full h-56 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={stats.cumulativeWordsSeries}
-                margin={{ top: 8, right: 6, left: -24, bottom: 0 }}
+                margin={{ top: 8, right: 18, left: -22, bottom: 0 }}
               >
                 <defs>
                   <linearGradient id="vocaversoOrangeGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#F97316" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#F97316" stopOpacity={0.02} />
+                    <stop offset="5%" stopColor="#EA580C" stopOpacity={0.24} />
+                    <stop offset="95%" stopColor="#EA580C" stopOpacity={0.01} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
@@ -388,6 +411,7 @@ export function DashboardClient({
                   axisLine={false}
                   tickLine={false}
                   interval={0}
+                  padding={{ left: 8, right: 12 }}
                 />
                 <YAxis
                   allowDecimals={false}
@@ -399,9 +423,10 @@ export function DashboardClient({
                   contentStyle={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-default)',
-                    borderRadius: '10px',
+                    borderRadius: '12px',
                     fontSize: '12px',
                     color: 'var(--text-primary)',
+                    boxShadow: 'var(--shadow-card)',
                   }}
                   formatter={(value) => [`${String(value ?? 0)} palabras`, 'Conocidas']}
                   labelFormatter={(_, payload) =>
@@ -411,7 +436,7 @@ export function DashboardClient({
                 <Area
                   type="monotone"
                   dataKey="totalKnown"
-                  stroke="#F97316"
+                  stroke="#EA580C"
                   strokeWidth={2.2}
                   fill="url(#vocaversoOrangeGrad)"
                 />
@@ -421,29 +446,29 @@ export function DashboardClient({
         </div>
       </div>
 
-      {/* Compact "En aprendizaje ahora" (replaces separate Vocabulary tab) */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl overflow-hidden shadow-[var(--shadow-card)]">
-        <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
+      {/* Compact "En aprendizaje ahora" */}
+      <div className="surface-card overflow-hidden">
+        <div className="px-6 py-5 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               En aprendizaje ahora
             </h3>
-            <p className="text-xs text-[var(--text-muted)]">
-              Palabras activas marcadas desde tus lecturas (próximo repaso SRS)
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Últimas palabras guardadas en tus tarjetas SRS
             </p>
           </div>
           <Link
             href="/review"
-            className="text-xs font-medium text-[var(--accent-text)] hover:underline shrink-0"
+            className="text-xs font-semibold text-[var(--accent-text)] hover:underline shrink-0"
           >
-            Repasar ahora →
+            Ir a tarjetas →
           </Link>
         </div>
 
         {stats.learningNow.length === 0 ? (
-          <div className="px-5 py-8 text-center">
+          <div className="px-6 py-10 text-center">
             <p className="text-sm text-[var(--text-muted)]">
-              Todavía no tienes palabras en aprendizaje. Abre una lectura y haz clic en cualquier palabra para añadirla.
+              Todavía no tienes palabras en aprendizaje. Abre una lectura y toca cualquier palabra para guardarla en tus tarjetas.
             </p>
           </div>
         ) : (
@@ -453,21 +478,21 @@ export function DashboardClient({
               return (
                 <div
                   key={item.userVocabularyId}
-                  className="px-5 py-3 flex items-center justify-between gap-4 text-sm"
+                  className="px-6 py-3.5 flex items-center justify-between gap-4 text-sm hover:bg-[var(--bg-subtle)]/40 transition-colors"
                 >
                   <div className="min-w-0 truncate">
                     <span className="font-semibold text-[var(--text-primary)]">
                       {item.displayTerm}
                     </span>
                     <span className="text-[var(--text-muted)] ml-2">
-                      — {item.translation}
+                      — {item.translation || 'Sin traducción'}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-xs">
                     <span className="text-[var(--text-muted)]">
-                      Repaso: {formatRelativeDue(item.nextReviewAt)}
+                      {formatRelativeDue(item.nextReviewAt)}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft-surface)] text-[var(--accent-text)] font-medium tabular-nums">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft-surface)] text-[var(--accent-text)] font-semibold tabular-nums">
                       {masteryStep}/4
                     </span>
                   </div>
