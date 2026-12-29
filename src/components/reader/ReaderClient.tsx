@@ -151,11 +151,42 @@ export function ReaderClient({
     [masteryOverrides]
   );
 
-  // Phrase selection support
+  // Phrase / sentence selection floating popover (no scroll-up required)
   const [selectedPhrase, setSelectedPhrase] = useState<{
     phrase: string;
     context: string;
+    top: number;
+    left: number;
+    loading?: boolean;
+    translation?: string;
+    explanation?: string | null;
+    error?: string | null;
   } | null>(null);
+
+  // Word hover definition preview (450ms dwell on desktop fine pointers)
+  const [hoverPreview, setHoverPreview] = useState<{
+    normalizedTerm: string;
+    displayTerm: string;
+    top: number;
+    left: number;
+    loading: boolean;
+    translation?: string;
+    phonetic?: string | null;
+    partOfSpeech?: string | null;
+    explanation?: string | null;
+  } | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const hoverCacheRef = useRef<
+    Map<
+      string,
+      {
+        translation: string;
+        phonetic: string | null;
+        partOfSpeech: string | null;
+        explanation: string | null;
+      }
+    >
+  >(new Map());
 
   // Manual translation & note editing
   const [editingManual, setEditingManual] = useState(false);
@@ -525,19 +556,216 @@ export function ReaderClient({
     }
   };
 
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearHoverTimer();
+  }, [clearHoverTimer]);
+
+  const scheduleWordHover = useCallback(
+    (el: HTMLElement, normalized: string, displayTerm: string, contextSentence: string) => {
+      if (typeof window === 'undefined') return;
+      // Only activate hover dwell preview on devices with a real mouse/fine pointer
+      if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+      if (floatingMenu || selectedPhrase) return;
+
+      clearHoverTimer();
+      hoverTimerRef.current = window.setTimeout(() => {
+        const articleRect = articleRef.current?.getBoundingClientRect();
+        const wordRect = el.getBoundingClientRect();
+        if (!articleRect) return;
+
+        const maxLeft = Math.max(8, articleRect.width - 260);
+        const top = Math.max(12, wordRect.top - articleRect.top);
+        const left = Math.min(Math.max(8, wordRect.left - articleRect.left), maxLeft);
+
+        const knownEntry = vocabMap[normalized];
+        if (knownEntry?.translation) {
+          setHoverPreview({
+            normalizedTerm: normalized,
+            displayTerm,
+            top,
+            left,
+            loading: false,
+            translation: knownEntry.translation,
+            phonetic: knownEntry.phonetic,
+            partOfSpeech: knownEntry.partOfSpeech,
+            explanation: knownEntry.explanation,
+          });
+          return;
+        }
+
+        const cached = hoverCacheRef.current.get(normalized);
+        if (cached) {
+          setHoverPreview({
+            normalizedTerm: normalized,
+            displayTerm,
+            top,
+            left,
+            loading: false,
+            ...cached,
+          });
+          return;
+        }
+
+        setHoverPreview({
+          normalizedTerm: normalized,
+          displayTerm,
+          top,
+          left,
+          loading: true,
+        });
+
+        fetch('/api/vocabulary/lookup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            term: displayTerm,
+            languageId: text.language_id,
+            contextSentence,
+          }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then(
+            (
+              data: {
+                term?: {
+                  cached_translation?: string;
+                  phonetic?: string | null;
+                  part_of_speech?: string | null;
+                  cached_explanation?: string | null;
+                };
+              } | null
+            ) => {
+              const t = data?.term;
+              if (!t?.cached_translation) {
+                setHoverPreview((prev) =>
+                  prev?.normalizedTerm === normalized ? null : prev
+                );
+                return;
+              }
+              const payload = {
+                translation: t.cached_translation,
+                phonetic: t.phonetic ?? null,
+                partOfSpeech: t.part_of_speech ?? null,
+                explanation: t.cached_explanation ?? null,
+              };
+              hoverCacheRef.current.set(normalized, payload);
+              setHoverPreview((prev) =>
+                prev?.normalizedTerm === normalized
+                  ? { ...prev, loading: false, ...payload }
+                  : prev
+              );
+            }
+          )
+          .catch(() => {
+            setHoverPreview((prev) =>
+              prev?.normalizedTerm === normalized ? null : prev
+            );
+          });
+      }, 450);
+    },
+    [clearHoverTimer, floatingMenu, selectedPhrase, text.language_id, vocabMap]
+  );
+
   const handleMouseUpPhrase = () => {
     if (typeof window === 'undefined') return;
     const selection = window.getSelection();
     const raw = selection?.toString().trim() ?? '';
-    if (!raw || raw.length > 120) {
-      setSelectedPhrase(null);
+    if (!raw || raw.length > 280) {
       return;
     }
     const wordParts = raw.split(/\s+/).filter(Boolean);
-    if (wordParts.length >= 2 || (isCjk && raw.length >= 2 && raw.length <= 24)) {
-      setSelectedPhrase({ phrase: raw, context: raw });
-    } else {
-      setSelectedPhrase(null);
+    if (wordParts.length >= 2 || (isCjk && raw.length >= 2 && raw.length <= 40)) {
+      clearHoverTimer();
+      setHoverPreview(null);
+      setFloatingMenu(null);
+
+      let top = 16;
+      let left = 16;
+      const articleRect = articleRef.current?.getBoundingClientRect();
+      if (selection && selection.rangeCount > 0 && articleRect) {
+        const rangeRect = selection.getRangeAt(0).getBoundingClientRect();
+        top = Math.max(16, rangeRect.bottom - articleRect.top + 8);
+        const maxLeft = Math.max(12, articleRect.width - 336);
+        left = Math.min(Math.max(12, rangeRect.left - articleRect.left), maxLeft);
+      }
+
+      setSelectedPhrase({
+        phrase: raw,
+        context: raw,
+        top,
+        left,
+        loading: false,
+      });
+    }
+  };
+
+  const handleTranslateInlinePhrase = async () => {
+    if (!selectedPhrase || selectedPhrase.loading) return;
+    const targetPhrase = selectedPhrase.phrase;
+    setSelectedPhrase((prev) =>
+      prev ? { ...prev, loading: true, error: null } : null
+    );
+    try {
+      const res = await fetch('/api/vocabulary/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          term: targetPhrase,
+          languageId: text.language_id,
+          contextSentence: targetPhrase,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.term) {
+        setSelectedPhrase((prev) =>
+          prev?.phrase === targetPhrase
+            ? { ...prev, loading: false, error: data?.error || 'No se pudo traducir.' }
+            : prev
+        );
+        return;
+      }
+      setSelectedPhrase((prev) =>
+        prev?.phrase === targetPhrase
+          ? {
+              ...prev,
+              loading: false,
+              translation: data.term.cached_translation || 'Sin traducción disponible',
+              explanation: data.term.cached_explanation ?? null,
+            }
+          : prev
+      );
+      // Also sync into the side WordDrawer
+      const entry: VocabMapEntry = {
+        userVocabularyId: data.userVocabulary?.id ?? null,
+        vocabularyTermId: data.term.id,
+        normalizedTerm: data.term.normalized_term,
+        displayTerm: data.term.display_term,
+        status: data.userVocabulary?.status ?? 'new',
+        customNote: data.userVocabulary?.custom_note ?? null,
+        translation: data.term.cached_translation,
+        phonetic: data.term.phonetic,
+        partOfSpeech: data.term.part_of_speech,
+        explanation: data.term.cached_explanation,
+        example: data.term.cached_example,
+        source: data.term.source,
+        easeFactor: data.userVocabulary?.ease_factor ?? 2.5,
+        intervalDays: data.userVocabulary?.interval_days ?? 0,
+      };
+      setSelectedNormalized(entry.normalizedTerm);
+      setSelectedEntry(entry);
+    } catch {
+      setSelectedPhrase((prev) =>
+        prev?.phrase === targetPhrase
+          ? { ...prev, loading: false, error: 'Error de conexión al traducir.' }
+          : prev
+      );
     }
   };
 
@@ -679,7 +907,7 @@ export function ReaderClient({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSentenceMode((value) => !value)}
@@ -988,22 +1216,6 @@ export function ReaderClient({
         </section>
       )}
 
-      {/* Phrase Selection Floating Helper */}
-      {selectedPhrase && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-xs">
-          <span className="text-[var(--text-primary)] truncate">
-            Frase seleccionada: <strong>&ldquo;{selectedPhrase.phrase}&rdquo;</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => handleLookup(selectedPhrase.phrase, selectedPhrase.context)}
-            className="shrink-0 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-medium"
-          >
-            Traducir frase
-          </button>
-        </div>
-      )}
-
       {/* Compact above-the-fold legend + keyword priority bar */}
       <section
         aria-label="Palabras clave del texto y leyenda"
@@ -1075,10 +1287,127 @@ export function ReaderClient({
         <article
           ref={articleRef}
           onMouseUp={handleMouseUpPhrase}
+          onTouchEnd={handleMouseUpPhrase}
           dir={text.isRtl ? 'rtl' : 'ltr'}
           lang={text.languageCode}
-          className="relative lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 md:p-8 shadow-[var(--shadow-card)]"
+          className="relative lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-5 sm:p-6 md:p-8 shadow-[var(--shadow-card)]"
         >
+          {/* Floating Word Hover Definition Tooltip (desktop fine-pointer, 450ms dwell) */}
+          {hoverPreview && !floatingMenu && !selectedPhrase && (
+            <div
+              dir="ltr"
+              role="tooltip"
+              data-testid="word-hover-tooltip"
+              style={{
+                top: `${Math.max(8, hoverPreview.top)}px`,
+                left: `${Math.max(8, hoverPreview.left)}px`,
+              }}
+              className="hidden sm:block pointer-events-none popover-enter absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-3 py-2 w-max max-w-[260px] space-y-1"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {hoverPreview.displayTerm}
+                </span>
+                {hoverPreview.phonetic && (
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                    {hoverPreview.phonetic}
+                  </span>
+                )}
+              </div>
+              {hoverPreview.loading ? (
+                <p className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                  <Loader2 className="w-3 h-3 animate-spin text-[#F97316]" aria-hidden="true" />
+                  <span>Buscando definición…</span>
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs font-medium text-[var(--accent-text)] leading-snug">
+                    {hoverPreview.translation}
+                  </p>
+                  {hoverPreview.partOfSpeech && (
+                    <p className="text-[10px] text-[var(--text-muted)]">
+                      {hoverPreview.partOfSpeech}
+                    </p>
+                  )}
+                  {hoverPreview.explanation && (
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-3">
+                      {hoverPreview.explanation}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Floating Phrase / Sentence Translation Popover (desktop anchored near selection) */}
+          {selectedPhrase && (
+            <div
+              dir="ltr"
+              role="dialog"
+              aria-label="Traducción de la frase seleccionada"
+              data-testid="phrase-translation-popover"
+              style={{
+                top: `${Math.max(12, selectedPhrase.top)}px`,
+                left: `${Math.max(12, selectedPhrase.left)}px`,
+              }}
+              className="hidden sm:block popover-enter absolute z-30 w-80 max-w-[calc(100%-24px)] bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] p-3.5 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
+                  &ldquo;{selectedPhrase.phrase}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPhrase(null)}
+                  aria-label="Cerrar traducción de frase"
+                  className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              {selectedPhrase.error && (
+                <p className="text-[11px] text-[var(--state-error-text)]">
+                  {selectedPhrase.error}
+                </p>
+              )}
+
+              {selectedPhrase.translation ? (
+                <div className="p-2.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+                  <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                    Traducción
+                  </p>
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    {selectedPhrase.translation}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={selectedPhrase.loading}
+                    onClick={() => void handleTranslateInlinePhrase()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-60 text-white text-xs font-medium transition-all"
+                  >
+                    {selectedPhrase.loading && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>
+                      {selectedPhrase.loading ? 'Traduciendo…' : 'Traducir frase'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speakWord(selectedPhrase.phrase)}
+                    aria-label="Escuchar frase seleccionada"
+                    className="p-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-[var(--text-secondary)]"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {/* Floating compact 1–5 Mastery Menu */}
           {floatingMenu && (() => {
             const fmStatus: VocabStatus = vocabMap[floatingMenu.normalizedTerm]?.status ?? 'new';
@@ -1144,7 +1473,7 @@ export function ReaderClient({
           })()}
 
           <div
-            className="font-reader leading-9 text-[var(--text-primary)] space-y-5"
+            className="font-reader leading-9 text-[var(--text-primary)] space-y-5 max-w-[70ch] mx-auto"
             style={{ fontSize: `${fontSize}px` }}
           >
             {paragraphs.map((para) => (
@@ -1161,6 +1490,9 @@ export function ReaderClient({
                     prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
 
                   const openWordMenu = (el: HTMLElement) => {
+                    clearHoverTimer();
+                    setHoverPreview(null);
+                    setSelectedPhrase(null);
                     const articleRect = articleRef.current?.getBoundingClientRect();
                     const wordRect = el.getBoundingClientRect();
                     if (articleRect) {
@@ -1187,6 +1519,20 @@ export function ReaderClient({
                       aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})${
                         isHighPriority ? ', prioridad alta' : ''
                       }`}
+                      onMouseEnter={(e) =>
+                        scheduleWordHover(
+                          e.currentTarget,
+                          tok.normalized,
+                          tok.text,
+                          extractSentenceContext(para.raw, tok.text)
+                        )
+                      }
+                      onMouseLeave={() => {
+                        clearHoverTimer();
+                        setHoverPreview((prev) =>
+                          prev?.normalizedTerm === tok.normalized ? null : prev
+                        );
+                      }}
                       onClick={(e) => openWordMenu(e.currentTarget)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -1439,6 +1785,72 @@ export function ReaderClient({
           )}
         </aside>
       </div>
+
+      {/* Mobile Bottom Sheet for Phrase / Sentence Translation (no scroll-up) */}
+      {selectedPhrase && (
+        <div
+          dir="ltr"
+          role="dialog"
+          aria-label="Traducción de la frase seleccionada"
+          data-testid="phrase-translation-sheet-mobile"
+          className="sm:hidden popover-enter fixed inset-x-3 bottom-3 z-40 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--shadow-modal)] p-4 space-y-2.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs text-[var(--text-primary)] font-medium leading-snug line-clamp-3">
+              &ldquo;{selectedPhrase.phrase}&rdquo;
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelectedPhrase(null)}
+              aria-label="Cerrar traducción de frase"
+              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {selectedPhrase.error && (
+            <p className="text-xs text-[var(--state-error-text)]">
+              {selectedPhrase.error}
+            </p>
+          )}
+
+          {selectedPhrase.translation ? (
+            <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+              <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                Traducción
+              </p>
+              <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                {selectedPhrase.translation}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={selectedPhrase.loading}
+                onClick={() => void handleTranslateInlinePhrase()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] active:scale-[0.99] disabled:opacity-60 text-white text-xs font-medium transition-all"
+              >
+                {selectedPhrase.loading && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                )}
+                <span>
+                  {selectedPhrase.loading ? 'Traduciendo…' : 'Traducir frase'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => speakWord(selectedPhrase.phrase)}
+                aria-label="Escuchar frase seleccionada"
+                className="p-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-[var(--text-secondary)]"
+              >
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
