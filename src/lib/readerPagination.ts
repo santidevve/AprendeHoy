@@ -128,3 +128,30 @@ export function findPageIndexForTime<T extends ParagraphLike>(
   const ratio = Math.max(0, Math.min(0.9999, currentMs / totalDuration));
   return Math.floor(ratio * pages.length);
 }
+
+/**
+ * Returns the exact start timestamp (ms) of the given page based on sentence timings,
+ * falling back to proportional position if the page text doesn't match cleanly.
+ */
+export function findStartTimeMsForPage<T extends ParagraphLike>(
+  pages: ReaderPage<T>[],
+  pageIndex: number,
+  timings: SentenceTiming[]
+): number {
+  if (pages.length === 0 || timings.length === 0 || pageIndex <= 0) return 0;
+  const clamped = Math.min(pages.length - 1, Math.max(0, pageIndex));
+  const page = pages[clamped];
+  const joined = page.paragraphs.map((p) => p.raw).join(' ').toLowerCase();
+
+  for (const t of timings) {
+    const needle = t.text.trim().slice(0, 32).toLowerCase();
+    if (needle && joined.includes(needle)) {
+      return Math.max(0, t.startMs);
+    }
+  }
+
+  const totalDuration = timings[timings.length - 1].endMs;
+  if (totalDuration <= 0) return 0;
+  return Math.round((clamped / pages.length) * totalDuration);
+}
+

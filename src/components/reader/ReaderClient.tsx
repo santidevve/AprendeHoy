@@ -13,6 +13,7 @@ import {
   Mic,
   Minimize2,
   Pencil,
+  Play,
   RefreshCw,
   Sparkles,
   Volume2,
@@ -37,12 +38,17 @@ import {
 } from '@/lib/mastery';
 import {
   findPageIndexForTime,
+  findStartTimeMsForPage,
   paginateParagraphs,
 } from '@/lib/readerPagination';
 import {
   estimateSentenceTimings,
+  estimateWordTimings,
   findActiveSentenceIndex,
+  findActiveWordIndex,
+  findWordStartMsForGlobalIndex,
   type SentenceTiming,
+  type WordTiming,
 } from '@/lib/sentenceTimings';
 import {
   extractSentenceContext,
@@ -129,6 +135,8 @@ export function ReaderClient({
     displayTerm: string;
     top: number;
     left: number;
+    globalWordIndex?: number;
+    contextSentence?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -231,6 +239,10 @@ export function ReaderClient({
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [exactTimings, setExactTimings] = useState<SentenceTiming[]>([]);
   const [timingsSource, setTimingsSource] = useState<'exact' | 'estimated'>('estimated');
+  const [exactWordTimings, setExactWordTimings] = useState<WordTiming[]>([]);
+  const [wordTimingsSource, setWordTimingsSource] = useState<'exact' | 'estimated'>('estimated');
+  const [activeWordIndex, setActiveWordIndex] = useState<number>(-1);
+  const lastWordIdxRef = useRef<number>(-1);
   const [inlineSentenceTranslation, setInlineSentenceTranslation] = useState<{
     sentence: string;
     loading: boolean;
@@ -251,10 +263,16 @@ export function ReaderClient({
         const parsed = JSON.parse(raw) as {
           timings?: SentenceTiming[];
           source?: 'exact' | 'estimated';
+          wordTimings?: WordTiming[];
+          wordSource?: 'exact' | 'estimated';
         };
         if (Array.isArray(parsed?.timings) && parsed.timings.length > 0) {
           setExactTimings(parsed.timings);
           setTimingsSource(parsed.source === 'exact' ? 'exact' : 'estimated');
+        }
+        if (Array.isArray(parsed?.wordTimings) && parsed.wordTimings.length > 0) {
+          setExactWordTimings(parsed.wordTimings);
+          setWordTimingsSource(parsed.wordSource === 'exact' ? 'exact' : 'estimated');
         }
       } catch {
         // Ignore storage errors
@@ -263,26 +281,16 @@ export function ReaderClient({
     return () => window.clearTimeout(timer);
   }, [readerModeStorageKey, timingsStorageKey]);
 
-  const handleReadingModeChange = useCallback(
-    (mode: ReadingMode) => {
-      setReadingMode(mode);
-      setFloatingMenu(null);
-      setSelectedPhrase(null);
-      setHoverPreview(null);
-      try {
-        window.localStorage.setItem(readerModeStorageKey, mode);
-      } catch {
-        // Ignore storage errors
-      }
-    },
-    [readerModeStorageKey]
-  );
-
   const activeTimings = useMemo<SentenceTiming[]>(() => {
     if (exactTimings.length > 0) return exactTimings;
     if (duration > 0) return estimateSentenceTimings(text.body, duration);
     return [];
   }, [exactTimings, duration, text.body]);
+
+  const activeWordTimings = useMemo<WordTiming[]>(() => {
+    if (exactWordTimings.length > 0) return exactWordTimings;
+    return estimateWordTimings(activeTimings);
+  }, [exactWordTimings, activeTimings]);
 
   // Unified sentence list for Sentence Mode (exact/estimated timings if available, else text split)
   const sentenceItems = useMemo<SentenceTiming[]>(() => {
@@ -307,6 +315,27 @@ export function ReaderClient({
   const articleRef = useRef<HTMLElement | null>(null);
   const maxScrollPctRef = useRef(text.last_read_progress || 0);
 
+  // High-precision (~16ms) word-by-word highlight loop while audio plays
+  useEffect(() => {
+    if (!isPlaying || audioStatus !== 'ready' || activeWordTimings.length === 0) {
+      return;
+    }
+    let rafId = 0;
+    const tick = () => {
+      const el = audioRef.current;
+      if (el) {
+        const idx = findActiveWordIndex(activeWordTimings, el.currentTime * 1000);
+        if (idx !== lastWordIdxRef.current) {
+          lastWordIdxRef.current = idx;
+          setActiveWordIndex(idx);
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, audioStatus, activeWordTimings]);
+
   const isCjk = isNoSpaceLanguage(text.languageCode);
 
   const paragraphs = useMemo(() => {
@@ -316,6 +345,33 @@ export function ReaderClient({
       tokens: tokenizeParagraph(rawParagraph, text.languageCode),
     }));
   }, [text.body, text.languageCode]);
+
+  // Map each paragraph index to its starting global word count for exact karaoke sync
+  const paragraphWordOffsets = useMemo(() => {
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (const para of paragraphs) {
+      offsets.push(cursor);
+      for (const tok of para.tokens) {
+        if (tok.isWord) cursor += 1;
+      }
+    }
+    return offsets;
+  }, [paragraphs]);
+
+  // Map each sentence item to its starting global word index for Sentence Mode sync
+  const sentenceWordOffsets = useMemo(() => {
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (const s of sentenceItems) {
+      offsets.push(cursor);
+      const toks = tokenizeParagraph(s.text, text.languageCode);
+      for (const tok of toks) {
+        if (tok.isWord) cursor += 1;
+      }
+    }
+    return offsets;
+  }, [sentenceItems, text.languageCode]);
 
   const pages = useMemo(
     () => paginateParagraphs(paragraphs, 180),
@@ -331,6 +387,30 @@ export function ReaderClient({
   const audioPageIndex = useMemo(
     () => findPageIndexForTime(pages, activeTimings, currentTime * 1000),
     [pages, activeTimings, currentTime]
+  );
+
+  const handleReadingModeChange = useCallback(
+    (mode: ReadingMode) => {
+      // Keep the user view aligned with the current audio spot when switching modes
+      if (audioStatus === 'ready' && activeTimings.length > 0) {
+        if (mode === 'page') {
+          setCurrentPage(audioPageIndex);
+        } else if (mode === 'sentence' && activeSentenceIndex >= 0) {
+          setCurrentSentenceIdx(activeSentenceIndex);
+          setInlineSentenceTranslation(null);
+        }
+      }
+      setReadingMode(mode);
+      setFloatingMenu(null);
+      setSelectedPhrase(null);
+      setHoverPreview(null);
+      try {
+        window.localStorage.setItem(readerModeStorageKey, mode);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [readerModeStorageKey, audioStatus, activeTimings.length, audioPageIndex, activeSentenceIndex]
   );
 
   // Lesson vocabulary counts for compact progress bar
@@ -904,15 +984,28 @@ export function ReaderClient({
       setAudioUrl(`${data.audioUrl}${data.audioUrl.includes('?') ? '&' : '?'}t=${Date.now()}`);
       setDuration(data.durationSeconds ?? 0);
       setCurrentTime(0);
+      setActiveWordIndex(-1);
+      lastWordIdxRef.current = -1;
       setAudioStatus('ready');
       if (Array.isArray(data.timings) && data.timings.length > 0) {
         const src = data.timingsSource === 'exact' ? 'exact' : 'estimated';
+        const wordList = Array.isArray(data.wordTimings)
+          ? (data.wordTimings as WordTiming[])
+          : [];
+        const wordSrc = data.wordTimingsSource === 'exact' ? 'exact' : 'estimated';
         setExactTimings(data.timings as SentenceTiming[]);
         setTimingsSource(src);
+        setExactWordTimings(wordList);
+        setWordTimingsSource(wordSrc);
         try {
           window.localStorage.setItem(
             timingsStorageKey,
-            JSON.stringify({ timings: data.timings, source: src })
+            JSON.stringify({
+              timings: data.timings,
+              source: src,
+              wordTimings: wordList,
+              wordSource: wordSrc,
+            })
           );
         } catch {
           // Ignore storage quota errors
@@ -958,7 +1051,126 @@ export function ReaderClient({
       el.currentTime = clamped;
     }
     setCurrentTime(clamped);
+    if (activeWordTimings.length > 0) {
+      const idx = findActiveWordIndex(activeWordTimings, clamped * 1000);
+      setActiveWordIndex(idx);
+    }
   };
+
+  /**
+   * Positions the audio cursor at targetMs. If autoPlay is false (default when
+   * flipping pages/sentences while paused), playback stays paused if it was
+   * already paused, or continues seamlessly if it was already playing.
+   */
+  const seekAudioToMs = useCallback(
+    (targetMs: number, autoPlay = false) => {
+      const clampedSec = Math.max(0, targetMs / 1000);
+      const el = audioRef.current;
+      if (el) {
+        const maxSec = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
+        el.currentTime = maxSec > 0 ? Math.min(maxSec, clampedSec) : clampedSec;
+        if (autoPlay && el.paused) {
+          void el.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      }
+      setCurrentTime(clampedSec);
+      if (activeWordTimings.length > 0) {
+        const idx = findActiveWordIndex(activeWordTimings, clampedSec * 1000);
+        setActiveWordIndex(idx);
+      }
+    },
+    [duration, activeWordTimings]
+  );
+
+  // User-driven page navigation: the audio ALWAYS moves to the new page.
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(0, Math.min(totalPages - 1, nextPage));
+      setCurrentPage(clamped);
+      setFloatingMenu(null);
+      setSelectedPhrase(null);
+      setHoverPreview(null);
+      if (audioStatus === 'ready' && activeTimings.length > 0) {
+        const targetMs = findStartTimeMsForPage(pages, clamped, activeTimings);
+        seekAudioToMs(targetMs, false);
+      }
+    },
+    [totalPages, audioStatus, activeTimings, pages, seekAudioToMs]
+  );
+
+  // User-driven sentence navigation: the audio ALWAYS moves to the new sentence.
+  const goToSentence = useCallback(
+    (nextIdx: number, autoPlay = false) => {
+      const clamped = Math.max(0, Math.min(totalSentences - 1, nextIdx));
+      setCurrentSentenceIdx(clamped);
+      setInlineSentenceTranslation(null);
+      setFloatingMenu(null);
+      setSelectedPhrase(null);
+      if (audioStatus === 'ready' && sentenceItems[clamped]) {
+        seekAudioToMs(sentenceItems[clamped].startMs, autoPlay);
+      }
+    },
+    [totalSentences, audioStatus, sentenceItems, seekAudioToMs]
+  );
+
+  const readFromWord = useCallback(
+    (globalWordIndex: number | undefined, displayTerm: string, fallbackSentence?: string) => {
+      if (audioStatus === 'ready' && activeWordTimings.length > 0) {
+        const fallbackMs =
+          fallbackSentence && activeTimings.length > 0
+            ? (activeTimings.find((t) =>
+                t.text.toLowerCase().includes(fallbackSentence.trim().slice(0, 24).toLowerCase())
+              )?.startMs ?? 0)
+            : 0;
+        const targetMs = findWordStartMsForGlobalIndex(
+          activeWordTimings,
+          globalWordIndex ?? 0,
+          displayTerm,
+          fallbackMs
+        );
+        seekAudioToMs(targetMs, true);
+        return;
+      }
+      speakWord(fallbackSentence || displayTerm);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [audioStatus, activeWordTimings, activeTimings, seekAudioToMs]
+  );
+
+  const readFromPhrase = useCallback(
+    (phrase: string) => {
+      const clean = phrase.trim();
+      if (!clean) return;
+      if (audioStatus === 'ready' && activeWordTimings.length > 0) {
+        const firstTokens = clean
+          .split(/\s+/)
+          .map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))
+          .filter(Boolean);
+        let matchIdx = -1;
+        if (firstTokens.length > 0) {
+          for (let i = 0; i < activeWordTimings.length; i += 1) {
+            const w0 = activeWordTimings[i].text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+            if (w0 !== firstTokens[0]) continue;
+            const secondOk =
+              firstTokens.length < 2 ||
+              (activeWordTimings[i + 1]?.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') ===
+                firstTokens[1]);
+            if (secondOk) {
+              matchIdx = i;
+              break;
+            }
+          }
+        }
+        if (matchIdx >= 0) {
+          seekAudioToMs(activeWordTimings[matchIdx].startMs, true);
+          return;
+        }
+      }
+      speakWord(clean);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [audioStatus, activeWordTimings, seekAudioToMs]
+  );
 
   const handleAudioTimeUpdate = (el: HTMLAudioElement) => {
     const nextSec = el.currentTime;
@@ -976,11 +1188,21 @@ export function ReaderClient({
           setCurrentSentenceIdx(idx);
           setInlineSentenceTranslation(null);
         }
+      } else if (nextMs >= currentSentenceItem.endMs) {
+        el.pause();
+        setIsPlaying(false);
+        return;
       }
-    } else if (readingMode === 'page' && !el.paused && autoAdvance && activeTimings.length > 0) {
+    } else if (readingMode === 'page' && !el.paused && activeTimings.length > 0) {
       const targetPage = findPageIndexForTime(pages, activeTimings, nextMs);
       if (targetPage !== currentPage) {
-        setCurrentPage(targetPage);
+        if (autoAdvance) {
+          setCurrentPage(targetPage);
+        } else {
+          el.pause();
+          setIsPlaying(false);
+          return;
+        }
       }
     }
 
@@ -989,10 +1211,7 @@ export function ReaderClient({
 
   const handlePlaySentence = (item: SentenceTiming) => {
     if (audioStatus === 'ready' && audioRef.current) {
-      const el = audioRef.current;
-      el.currentTime = Math.max(0, item.startMs / 1000);
-      setCurrentTime(el.currentTime);
-      void el.play().then(() => setIsPlaying(true)).catch(() => {});
+      seekAudioToMs(item.startMs, true);
       return;
     }
     speakWord(item.text);
@@ -1052,32 +1271,28 @@ export function ReaderClient({
       }
       if (readingMode === 'page') {
         if (e.key === 'ArrowRight') {
-          setCurrentPage((p) => Math.min(totalPages - 1, p + 1));
+          goToPage(safeCurrentPage + 1);
         } else if (e.key === 'ArrowLeft') {
-          setCurrentPage((p) => Math.max(0, p - 1));
+          goToPage(safeCurrentPage - 1);
         }
       } else if (readingMode === 'sentence') {
         if (e.key === 'ArrowRight') {
-          setCurrentSentenceIdx((i) => Math.min(totalSentences - 1, i + 1));
-          setInlineSentenceTranslation(null);
+          goToSentence(safeSentenceIdx + 1, false);
         } else if (e.key === 'ArrowLeft') {
-          setCurrentSentenceIdx((i) => Math.max(0, i - 1));
-          setInlineSentenceTranslation(null);
+          goToSentence(safeSentenceIdx - 1, false);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [readingMode, totalPages, totalSentences]);
+  }, [readingMode, safeCurrentPage, safeSentenceIdx, goToPage, goToSentence]);
 
-  const showJumpToAudio =
-    isPlaying &&
-    audioStatus === 'ready' &&
-    activeTimings.length > 0 &&
-    ((readingMode === 'page' && audioPageIndex !== safeCurrentPage) ||
-      (readingMode === 'sentence' &&
-        activeSentenceIndex >= 0 &&
-        activeSentenceIndex !== safeSentenceIdx));
+  const fmStatus: VocabStatus = floatingMenu
+    ? vocabMap[floatingMenu.normalizedTerm]?.status ?? 'new'
+    : 'new';
+  const fmLevel = floatingMenu
+    ? getWordMasteryLevel(floatingMenu.normalizedTerm, fmStatus)
+    : 1;
 
   return (
     <div className="space-y-4 pb-32 sm:pb-24">
@@ -1415,13 +1630,23 @@ export function ReaderClient({
               )}
 
               {selectedPhrase.translation ? (
-                <div className="p-2.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
-                  <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
-                    Traducción
-                  </p>
-                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-                    {selectedPhrase.translation}
-                  </p>
+                <div className="space-y-2">
+                  <div className="p-2.5 rounded-lg bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+                    <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                      Traducción
+                    </p>
+                    <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                      {selectedPhrase.translation}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    <span>Leer desde aquí</span>
+                  </button>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
@@ -1440,21 +1665,20 @@ export function ReaderClient({
                   </button>
                   <button
                     type="button"
-                    onClick={() => speakWord(selectedPhrase.phrase)}
-                    aria-label="Escuchar frase seleccionada"
-                    className="p-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-[var(--text-secondary)]"
+                    onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                    title="Leer desde aquí"
+                    aria-label="Leer desde esta frase"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] text-xs font-medium text-[var(--text-secondary)] shrink-0"
                   >
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Play className="w-3.5 h-3.5 fill-current text-[#F97316]" aria-hidden="true" />
+                    <span>Leer</span>
                   </button>
                 </div>
               )}
             </div>
           )}
           {/* Floating compact 1–5 Mastery Menu */}
-          {floatingMenu && (() => {
-            const fmStatus: VocabStatus = vocabMap[floatingMenu.normalizedTerm]?.status ?? 'new';
-            const fmLevel = getWordMasteryLevel(floatingMenu.normalizedTerm, fmStatus);
-            return (
+          {floatingMenu && (
               <div
                 dir="ltr"
                 role="menu"
@@ -1463,20 +1687,39 @@ export function ReaderClient({
                   top: `${Math.max(8, floatingMenu.top)}px`,
                   left: `${Math.max(8, floatingMenu.left)}px`,
                 }}
-                className="absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-2.5 py-2 space-y-1.5 w-max max-w-[260px]"
+                className="absolute z-20 -translate-y-full -mt-2 bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-modal)] px-2.5 py-2 space-y-1.5 w-max max-w-[270px]"
               >
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
                     {floatingMenu.displayTerm} · {fmLevel}/5
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setFloatingMenu(null)}
-                    aria-label="Cerrar menú de dominio"
-                    className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="read-from-word-btn"
+                      onClick={() =>
+                        readFromWord(
+                          floatingMenu.globalWordIndex,
+                          floatingMenu.displayTerm,
+                          floatingMenu.contextSentence
+                        )
+                      }
+                      title="Leer desde aquí"
+                      aria-label={`Leer desde ${floatingMenu.displayTerm}`}
+                      className="inline-flex items-center gap-1 px-2 h-6 rounded-md bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] hover:bg-[#F97316] hover:text-white text-[10px] font-semibold text-[var(--accent-text)] transition-colors"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                      <span>Leer</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFloatingMenu(null)}
+                      aria-label="Cerrar menú de dominio"
+                      className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1">
                   {MASTERY_LEVELS.map((lvl) => {
@@ -1511,27 +1754,6 @@ export function ReaderClient({
                   {MASTERY_META[fmLevel].label} (teclas 1–5)
                 </p>
               </div>
-            );
-          })()}
-
-          {/* Floating "Ir al audio" pill when user browses away from playing audio */}
-          {showJumpToAudio && (
-            <div dir="ltr" className="mb-4 flex justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  if (readingMode === 'page') setCurrentPage(audioPageIndex);
-                  if (readingMode === 'sentence' && activeSentenceIndex >= 0) {
-                    setCurrentSentenceIdx(activeSentenceIndex);
-                    setInlineSentenceTranslation(null);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium shadow-sm transition-colors"
-              >
-                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Ir al audio</span>
-              </button>
-            </div>
           )}
 
           {readingMode === 'sentence' && currentSentenceItem ? (
@@ -1544,12 +1766,12 @@ export function ReaderClient({
                   {activeTimings.length > 0 && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                        timingsSource === 'exact'
+                        wordTimingsSource === 'exact'
                           ? 'bg-[var(--state-success-bg)] text-[var(--state-success-text)]'
                           : 'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-default)]'
                       }`}
                     >
-                      {timingsSource === 'exact' ? 'Sincronía exacta' : 'Estimada'}
+                      {wordTimingsSource === 'exact' ? 'Palabra exacta' : 'Estimada'}
                     </span>
                   )}
                 </div>
@@ -1558,41 +1780,49 @@ export function ReaderClient({
                   className="font-reader leading-relaxed text-[var(--text-primary)]"
                   style={{ fontSize: `${Math.min(30, fontSize + 4)}px` }}
                 >
-                  {tokenizeParagraph(currentSentenceItem.text, text.languageCode).map((tok) => {
-                    if (!tok.isWord) {
-                      return <span key={tok.index}>{tok.text}</span>;
-                    }
-                    const entry = vocabMap[tok.normalized];
-                    const status: VocabStatus = entry?.status ?? 'new';
-                    const masteryLevel = getWordMasteryLevel(tok.normalized, status);
-                    const isSelected = selectedNormalized === tok.normalized;
-                    const isHighPriority =
-                      prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
+                  {(() => {
+                    let wordCursor = sentenceWordOffsets[safeSentenceIdx] ?? 0;
+                    return tokenizeParagraph(currentSentenceItem.text, text.languageCode).map((tok) => {
+                      if (!tok.isWord) {
+                        return <span key={tok.index}>{tok.text}</span>;
+                      }
+                      const globalIdx = wordCursor;
+                      wordCursor += 1;
+                      const entry = vocabMap[tok.normalized];
+                      const status: VocabStatus = entry?.status ?? 'new';
+                      const masteryLevel = getWordMasteryLevel(tok.normalized, status);
+                      const isSelected = selectedNormalized === tok.normalized;
+                      const isSpeaking = isPlaying && activeWordIndex === globalIdx;
+                      const isHighPriority =
+                        prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
 
-                    return (
-                      <span
-                        key={tok.index}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() =>
-                          void handleLookup(tok.text, currentSentenceItem.text)
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                      return (
+                        <span
+                          key={tok.index}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
                             void handleLookup(tok.text, currentSentenceItem.text);
-                          }
-                        }}
-                        className={`word-chip word-${status} word-mastery-${masteryLevel} ${
-                          isCjk ? 'word-chip-cjk' : ''
-                        } ${isHighPriority ? 'word-priority-high' : ''} ${
-                          isSelected ? 'word-selected' : ''
-                        }`}
-                      >
-                        {tok.text}
-                      </span>
-                    );
-                  })}
+                            readFromWord(globalIdx, tok.text, currentSentenceItem.text);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void handleLookup(tok.text, currentSentenceItem.text);
+                              readFromWord(globalIdx, tok.text, currentSentenceItem.text);
+                            }
+                          }}
+                          className={`word-chip word-${status} word-mastery-${masteryLevel} ${
+                            isCjk ? 'word-chip-cjk' : ''
+                          } ${isHighPriority ? 'word-priority-high' : ''} ${
+                            isSelected ? 'word-selected' : ''
+                          } ${isSpeaking ? 'word-speaking' : ''}`}
+                        >
+                          {tok.text}
+                        </span>
+                      );
+                    });
+                  })()}
                 </p>
 
                 {inlineSentenceTranslation?.sentence === currentSentenceItem.text.trim() && (
@@ -1626,10 +1856,7 @@ export function ReaderClient({
                   <button
                     type="button"
                     disabled={safeSentenceIdx <= 0}
-                    onClick={() => {
-                      setCurrentSentenceIdx((i) => Math.max(0, i - 1));
-                      setInlineSentenceTranslation(null);
-                    }}
+                    onClick={() => goToSentence(safeSentenceIdx - 1, false)}
                     className="inline-flex items-center gap-1 px-3 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)]"
                   >
                     <ChevronLeft className="w-4 h-4" aria-hidden="true" />
@@ -1658,10 +1885,7 @@ export function ReaderClient({
                   <button
                     type="button"
                     disabled={safeSentenceIdx >= totalSentences - 1}
-                    onClick={() => {
-                      setCurrentSentenceIdx((i) => Math.min(totalSentences - 1, i + 1));
-                      setInlineSentenceTranslation(null);
-                    }}
+                    onClick={() => goToSentence(safeSentenceIdx + 1, false)}
                     className="inline-flex items-center gap-1 px-3 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)]"
                   >
                     <span>Siguiente</span>
@@ -1684,11 +1908,7 @@ export function ReaderClient({
                         key={`${item.index}-${item.startMs}`}
                         ref={idx === activeSentenceIndex ? activeSentenceRef : null}
                         type="button"
-                        onClick={() => {
-                          setCurrentSentenceIdx(idx);
-                          setInlineSentenceTranslation(null);
-                          handlePlaySentence(item);
-                        }}
+                        onClick={() => goToSentence(idx, isPlaying)}
                         className={`w-full text-left px-3 py-1.5 rounded-lg text-xs leading-relaxed transition-colors flex items-start gap-2 border-l-2 ${
                           isCurrent
                             ? 'bg-[var(--accent-soft-bg)] border-[#F97316] text-[var(--text-primary)] font-medium'
@@ -1716,82 +1936,88 @@ export function ReaderClient({
                 {(readingMode === 'page'
                   ? pages[safeCurrentPage]?.paragraphs ?? []
                   : paragraphs
-                ).map((para) => (
-                  <p key={para.pIndex}>
-                    {para.tokens.map((tok) => {
-                      if (!tok.isWord) {
-                        return <span key={tok.index}>{tok.text}</span>;
-                      }
-                      const entry = vocabMap[tok.normalized];
-                      const status: VocabStatus = entry?.status ?? 'new';
-                      const masteryLevel = getWordMasteryLevel(tok.normalized, status);
-                      const isSelected = selectedNormalized === tok.normalized;
-                      const isHighPriority =
-                        prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
-
-                      const openWordMenu = (el: HTMLElement) => {
-                        clearHoverTimer();
-                        setHoverPreview(null);
-                        setSelectedPhrase(null);
-                        const articleRect = articleRef.current?.getBoundingClientRect();
-                        const wordRect = el.getBoundingClientRect();
-                        if (articleRect) {
-                          const rawLeft = wordRect.left - articleRect.left;
-                          const maxLeft = Math.max(8, articleRect.width - 250);
-                          setFloatingMenu({
-                            normalizedTerm: tok.normalized,
-                            displayTerm: tok.text,
-                            top: Math.max(78, wordRect.top - articleRect.top),
-                            left: Math.min(Math.max(8, rawLeft), maxLeft),
-                          });
+                ).map((para) => {
+                  let wordCursor = paragraphWordOffsets[para.pIndex] ?? 0;
+                  return (
+                    <p key={para.pIndex}>
+                      {para.tokens.map((tok) => {
+                        if (!tok.isWord) {
+                          return <span key={tok.index}>{tok.text}</span>;
                         }
-                        void handleLookup(
-                          tok.text,
-                          extractSentenceContext(para.raw, tok.text)
-                        );
-                      };
+                        const globalIdx = wordCursor;
+                        wordCursor += 1;
+                        const entry = vocabMap[tok.normalized];
+                        const status: VocabStatus = entry?.status ?? 'new';
+                        const masteryLevel = getWordMasteryLevel(tok.normalized, status);
+                        const isSelected = selectedNormalized === tok.normalized;
+                        const isSpeaking = isPlaying && activeWordIndex === globalIdx;
+                        const isHighPriority =
+                          prioritize && highPrioritySet.has(tok.normalized) && masteryLevel < 5;
 
-                      return (
-                        <span
-                          key={tok.index}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})${
-                            isHighPriority ? ', prioridad alta' : ''
-                          }`}
-                          onMouseEnter={(e) =>
-                            scheduleWordHover(
-                              e.currentTarget,
-                              tok.normalized,
-                              tok.text,
-                              extractSentenceContext(para.raw, tok.text)
-                            )
+                        const openWordMenu = (el: HTMLElement) => {
+                          clearHoverTimer();
+                          setHoverPreview(null);
+                          setSelectedPhrase(null);
+                          const ctxSentence = extractSentenceContext(para.raw, tok.text);
+                          const articleRect = articleRef.current?.getBoundingClientRect();
+                          const wordRect = el.getBoundingClientRect();
+                          if (articleRect) {
+                            const rawLeft = wordRect.left - articleRect.left;
+                            const maxLeft = Math.max(8, articleRect.width - 260);
+                            setFloatingMenu({
+                              normalizedTerm: tok.normalized,
+                              displayTerm: tok.text,
+                              top: Math.max(78, wordRect.top - articleRect.top),
+                              left: Math.min(Math.max(8, rawLeft), maxLeft),
+                              globalWordIndex: globalIdx,
+                              contextSentence: ctxSentence,
+                            });
                           }
-                          onMouseLeave={() => {
-                            clearHoverTimer();
-                            setHoverPreview((prev) =>
-                              prev?.normalizedTerm === tok.normalized ? null : prev
-                            );
-                          }}
-                          onClick={(e) => openWordMenu(e.currentTarget)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              openWordMenu(e.currentTarget);
+                          void handleLookup(tok.text, ctxSentence);
+                        };
+
+                        return (
+                          <span
+                            key={tok.index}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${tok.text}, nivel ${masteryLevel} de 5 (${MASTERY_META[masteryLevel].shortLabel})${
+                              isHighPriority ? ', prioridad alta' : ''
+                            }`}
+                            onMouseEnter={(e) =>
+                              scheduleWordHover(
+                                e.currentTarget,
+                                tok.normalized,
+                                tok.text,
+                                extractSentenceContext(para.raw, tok.text)
+                              )
                             }
-                          }}
-                          className={`word-chip word-${status} word-mastery-${masteryLevel} ${
-                            isCjk ? 'word-chip-cjk' : ''
-                          } ${isHighPriority ? 'word-priority-high' : ''} ${
-                            isSelected ? 'word-selected' : ''
-                          }`}
-                        >
-                          {tok.text}
-                        </span>
-                      );
-                    })}
-                  </p>
-                ))}
+                            onMouseLeave={() => {
+                              clearHoverTimer();
+                              setHoverPreview((prev) =>
+                                prev?.normalizedTerm === tok.normalized ? null : prev
+                              );
+                            }}
+                            onClick={(e) => openWordMenu(e.currentTarget)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openWordMenu(e.currentTarget);
+                              }
+                            }}
+                            className={`word-chip word-${status} word-mastery-${masteryLevel} ${
+                              isCjk ? 'word-chip-cjk' : ''
+                            } ${isHighPriority ? 'word-priority-high' : ''} ${
+                              isSelected ? 'word-selected' : ''
+                            } ${isSpeaking ? 'word-speaking' : ''}`}
+                          >
+                            {tok.text}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  );
+                })}
               </div>
 
               {readingMode === 'page' && totalPages > 1 && (
@@ -1805,7 +2031,7 @@ export function ReaderClient({
                     type="button"
                     disabled={safeCurrentPage <= 0}
                     onClick={() => {
-                      setCurrentPage((p) => Math.max(0, p - 1));
+                      goToPage(safeCurrentPage - 1);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="inline-flex items-center gap-1 px-3.5 h-9 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[#F97316] disabled:opacity-40 text-xs font-medium text-[var(--text-primary)] transition-colors"
@@ -1822,7 +2048,7 @@ export function ReaderClient({
                     type="button"
                     disabled={safeCurrentPage >= totalPages - 1}
                     onClick={() => {
-                      setCurrentPage((p) => Math.min(totalPages - 1, p + 1));
+                      goToPage(safeCurrentPage + 1);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className="inline-flex items-center gap-1 px-3.5 h-9 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-40 text-white text-xs font-medium transition-colors"
@@ -2097,13 +2323,23 @@ export function ReaderClient({
           )}
 
           {selectedPhrase.translation ? (
-            <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
-              <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
-                Traducción
-              </p>
-              <p className="text-sm text-[var(--text-primary)] leading-relaxed">
-                {selectedPhrase.translation}
-              </p>
+            <div className="space-y-2.5">
+              <div className="p-3 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] space-y-1">
+                <p className="text-[10px] uppercase tracking-wide font-semibold text-[var(--accent-text)]">
+                  Traducción
+                </p>
+                <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                  {selectedPhrase.translation}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-medium transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>Leer desde aquí</span>
+              </button>
             </div>
           ) : (
             <div className="flex items-center gap-2">
@@ -2122,11 +2358,12 @@ export function ReaderClient({
               </button>
               <button
                 type="button"
-                onClick={() => speakWord(selectedPhrase.phrase)}
-                aria-label="Escuchar frase seleccionada"
-                className="p-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-[var(--text-secondary)]"
+                onClick={() => readFromPhrase(selectedPhrase.phrase)}
+                aria-label="Leer desde esta frase"
+                className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs font-medium text-[var(--text-secondary)] shrink-0"
               >
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
+                <Play className="w-3.5 h-3.5 fill-current text-[#F97316]" aria-hidden="true" />
+                <span>Leer</span>
               </button>
             </div>
           )}

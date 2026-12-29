@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   estimateSentenceTimings,
+  estimateWordTimings,
   findActiveSentenceIndex,
+  findActiveWordIndex,
+  findWordStartMsForGlobalIndex,
   parseEdgeMetadataChunks,
+  parseEdgeWordMetadataChunks,
   splitIntoSentences,
   ticksToMs,
 } from '@/lib/sentenceTimings';
@@ -62,5 +66,42 @@ describe('sentenceTimings', () => {
     expect(findActiveSentenceIndex(timings, 100)).toBe(0);
     expect(findActiveSentenceIndex(timings, 8500)).toBe(1);
     expect(findActiveSentenceIndex([], 500)).toBe(-1);
+  });
+
+  it('parses WordBoundary metadata chunks with offsetMs', () => {
+    const chunk = JSON.stringify({
+      Metadata: [
+        {
+          Type: 'WordBoundary',
+          Data: { Offset: 1_000_000, Duration: 3_000_000, text: { Text: 'Hello' } },
+        },
+        {
+          Type: 'WordBoundary',
+          Data: { Offset: 4_500_000, Duration: 4_000_000, text: { Text: 'world' } },
+        },
+        {
+          Type: 'SentenceBoundary',
+          Data: { Offset: 1_000_000, Duration: 7_500_000, text: { Text: 'Hello world' } },
+        },
+      ],
+    });
+    const words = parseEdgeWordMetadataChunks([chunk], 2000);
+    expect(words).toEqual([
+      { index: 0, text: 'Hello', startMs: 2100, endMs: 2400 },
+      { index: 1, text: 'world', startMs: 2450, endMs: 2850 },
+    ]);
+  });
+
+  it('estimates word timings from sentence timings and finds active/target word', () => {
+    const sentences = [
+      { index: 0, text: 'Learn languages daily.', startMs: 0, endMs: 3000 },
+    ];
+    const words = estimateWordTimings(sentences);
+    expect(words.map((w) => w.text)).toEqual(['Learn', 'languages', 'daily']);
+    expect(findActiveWordIndex(words, -10)).toBe(-1);
+    expect(findActiveWordIndex(words, 50)).toBe(0);
+    expect(findActiveWordIndex(words, 2900)).toBe(2);
+    expect(findWordStartMsForGlobalIndex(words, 1, 'languages')).toBe(words[1].startMs);
+    expect(findWordStartMsForGlobalIndex(words, 0, 'daily')).toBe(words[2].startMs);
   });
 });

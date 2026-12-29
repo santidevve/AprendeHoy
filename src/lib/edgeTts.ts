@@ -5,8 +5,11 @@ import {
 } from './edgeVoices';
 import {
   estimateSentenceTimings,
+  estimateWordTimings,
   parseEdgeMetadataChunks,
+  parseEdgeWordMetadataChunks,
   type SentenceTiming,
+  type WordTiming,
 } from './sentenceTimings';
 
 export {
@@ -146,11 +149,13 @@ export interface TtsSynthesisResult {
   voice: string;
   timings: SentenceTiming[];
   timingsSource: 'exact' | 'estimated';
+  wordTimings: WordTiming[];
+  wordTimingsSource: 'exact' | 'estimated';
 }
 
 /**
  * Synthesizes text to an MP3 Buffer using MS Edge Neural TTS (48kbps 24kHz mono)
- * and captures exact sentence boundary timestamps via metadataStream.
+ * and captures exact sentence and word boundary timestamps via metadataStream.
  * Server-only module.
  */
 export async function synthesizeToMp3Buffer(
@@ -172,7 +177,7 @@ export async function synthesizeToMp3Buffer(
     await tts.setMetadata(
       chosenVoice,
       OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3,
-      { sentenceBoundaryEnabled: true, wordBoundaryEnabled: false }
+      { sentenceBoundaryEnabled: true, wordBoundaryEnabled: true }
     );
 
     const results: SynthesizedChunkResult[] = new Array<SynthesizedChunkResult>(
@@ -205,6 +210,7 @@ export async function synthesizeToMp3Buffer(
     const durationSeconds = Math.max(1, Math.round(buffer.length / 6000));
 
     const mergedTimings: SentenceTiming[] = [];
+    const mergedWordTimings: WordTiming[] = [];
     let offsetMs = 0;
     for (const part of results) {
       if (!part || part.buffer.length === 0) continue;
@@ -215,25 +221,38 @@ export async function synthesizeToMp3Buffer(
           index: mergedTimings.length,
         });
       }
+      const chunkWordTimings = parseEdgeWordMetadataChunks(part.rawMetadata, offsetMs);
+      for (const w of chunkWordTimings) {
+        mergedWordTimings.push({
+          ...w,
+          index: mergedWordTimings.length,
+        });
+      }
       offsetMs += Math.round((part.buffer.length / 6000) * 1000);
     }
 
-    if (mergedTimings.length > 0) {
-      return {
-        buffer,
-        durationSeconds,
-        voice: chosenVoice,
-        timings: mergedTimings,
-        timingsSource: 'exact',
-      };
-    }
+    const finalTimings =
+      mergedTimings.length > 0
+        ? mergedTimings
+        : estimateSentenceTimings(text, durationSeconds);
+    const timingsSource: 'exact' | 'estimated' =
+      mergedTimings.length > 0 ? 'exact' : 'estimated';
+
+    const finalWordTimings =
+      mergedWordTimings.length > 0
+        ? mergedWordTimings
+        : estimateWordTimings(finalTimings);
+    const wordTimingsSource: 'exact' | 'estimated' =
+      mergedWordTimings.length > 0 ? 'exact' : 'estimated';
 
     return {
       buffer,
       durationSeconds,
       voice: chosenVoice,
-      timings: estimateSentenceTimings(text, durationSeconds),
-      timingsSource: 'estimated',
+      timings: finalTimings,
+      timingsSource,
+      wordTimings: finalWordTimings,
+      wordTimingsSource,
     };
   } finally {
     tts.close();

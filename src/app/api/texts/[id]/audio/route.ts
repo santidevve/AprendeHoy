@@ -167,6 +167,8 @@ export async function POST(
       voice: synthesized.voice,
       timings: synthesized.timings,
       timingsSource: synthesized.timingsSource,
+      wordTimings: synthesized.wordTimings,
+      wordTimingsSource: synthesized.wordTimingsSource,
       cached: false,
     });
   } catch (error) {

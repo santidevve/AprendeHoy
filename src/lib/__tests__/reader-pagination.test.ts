@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   findPageIndexForTime,
+  findStartTimeMsForPage,
   paginateParagraphs,
 } from '@/lib/readerPagination';
 
@@ -43,5 +44,8 @@ describe('readerPagination', () => {
     expect(findPageIndexForTime(pages, timings, 1000)).toBe(0);
     expect(findPageIndexForTime(pages, timings, 5000)).toBe(1);
     expect(findPageIndexForTime(pages, timings, 9000)).toBe(2);
+    expect(findStartTimeMsForPage(pages, 0, timings)).toBe(0);
+    expect(findStartTimeMsForPage(pages, 1, timings)).toBe(4000);
+    expect(findStartTimeMsForPage(pages, 2, timings)).toBe(8000);
   });
 });
