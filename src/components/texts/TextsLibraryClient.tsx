@@ -12,14 +12,20 @@ import {
   Loader2,
   Search,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
+import { SuggestedReadingsSection } from '@/components/texts/SuggestedReadingsSection';
+import { getTopicLabel } from '@/lib/krashen';
 import {
   CEFR_LEVELS,
+  type AffectiveTasteSummary,
   type CefrLevel,
+  type SuggestedReadingItem,
   type TextSource,
   type TextListItem,
 } from '@/types/domain';
@@ -28,6 +34,8 @@ import type { LanguageRow } from '@/types/database';
 interface TextsLibraryClientProps {
   initialTexts: TextListItem[];
   languages: LanguageRow[];
+  initialSuggestions?: SuggestedReadingItem[];
+  initialTasteSummary?: AffectiveTasteSummary;
 }
 
 interface DetectedLanguageInfo {
@@ -200,14 +208,30 @@ function AiTextAnalysisCard({
   );
 }
 
-export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClientProps) {
+const EMPTY_TASTE_SUMMARY: AffectiveTasteSummary = {
+  likedCount: 0,
+  dislikedCount: 0,
+  topLikedTopics: [],
+  topDislikedTopics: [],
+};
+
+export function TextsLibraryClient({
+  initialTexts,
+  languages,
+  initialSuggestions = [],
+  initialTasteSummary = EMPTY_TASTE_SUMMARY,
+}: TextsLibraryClientProps) {
   const router = useRouter();
   const { activeLanguage } = useAppShell();
   const [texts, setTexts] = useState<TextListItem[]>(initialTexts);
+  const [suggestions, setSuggestions] = useState<SuggestedReadingItem[]>(initialSuggestions);
+  const [tasteSummary, setTasteSummary] = useState<AffectiveTasteSummary>(initialTasteSummary);
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+  const [onlySuggested, setOnlySuggested] = useState(false);
   const [showAllLanguages, setShowAllLanguages] = useState(false);
+  const [ratingBusyId, setRatingBusyId] = useState<string | null>(null);
 
   // Active modal: null | 'url' | 'file' | 'manual'
   const [modal, setModal] = useState<'url' | 'file' | 'manual' | null>(null);
@@ -252,6 +276,7 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
       if (!showAllLanguages && t.language_id !== activeLanguage.languageId) {
         return false;
       }
+      if (onlySuggested && !t.is_suggested) return false;
       if (levelFilter !== 'ALL' && t.level !== levelFilter) return false;
       if (sourceFilter !== 'ALL' && t.source !== sourceFilter) return false;
       if (
@@ -263,20 +288,73 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
       }
       return true;
     });
-  }, [texts, search, levelFilter, sourceFilter, showAllLanguages, activeLanguage.languageId]);
+  }, [
+    texts,
+    search,
+    levelFilter,
+    sourceFilter,
+    onlySuggested,
+    showAllLanguages,
+    activeLanguage.languageId,
+  ]);
+
+  const handleSuggestionsChange = useCallback(
+    (nextSuggestions: SuggestedReadingItem[], nextTaste: AffectiveTasteSummary) => {
+      setSuggestions(nextSuggestions);
+      setTasteSummary(nextTaste);
+    },
+    []
+  );
+
+  const handleRateText = useCallback(
+    async (item: TextListItem, rating: 1 | -1) => {
+      if (ratingBusyId) return;
+      const nextRating = item.user_rating === rating ? null : rating;
+      setRatingBusyId(item.id);
+      try {
+        const res = await fetch(`/api/texts/${item.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userRating: nextRating }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          text?: TextListItem;
+          suggestions?: SuggestedReadingItem[];
+          tasteSummary?: AffectiveTasteSummary;
+        };
+        setTexts((prev) =>
+          prev.map((t) =>
+            t.id === item.id
+              ? { ...t, user_rating: data.text?.user_rating ?? nextRating }
+              : t
+          )
+        );
+        if (Array.isArray(data.suggestions) && data.tasteSummary) {
+          setSuggestions(data.suggestions);
+          setTasteSummary(data.tasteSummary);
+        }
+      } catch {
+        // Ignore transient network errors
+      } finally {
+        setRatingBusyId(null);
+      }
+    },
+    [ratingBusyId]
+  );
 
   const languageName = useCallback(
     (id: number) => languages.find((l) => l.id === id)?.name ?? activeLanguage.name,
     [languages, activeLanguage.name]
   );
 
-  const refreshTexts = async () => {
+  const refreshTexts = useCallback(async () => {
     const res = await fetch('/api/texts?all=1', { cache: 'no-store' });
     if (res.ok) {
       const data = (await res.json()) as { texts: TextListItem[] };
       setTexts(data.texts);
     }
-  };
+  }, []);
 
   // Lists no longer carry full bodies: server-side search covers title AND
   // body via the API or-filter, so refetch (debounced) while searching.
@@ -619,61 +697,96 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
         </div>
       </header>
 
-      {/* Filter Bar */}
-      <div className="surface-card p-3 sm:p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search
-            className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar lectura por título o contenido..."
-            aria-label="Buscar lectura por título o contenido"
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
-          />
+      {/* Krashen i+1 Suggested Readings Crawler Panel */}
+      <SuggestedReadingsSection
+        suggestions={suggestions}
+        tasteSummary={tasteSummary}
+        onSuggestionsChange={handleSuggestionsChange}
+        onImportedText={refreshTexts}
+      />
+
+      {/* Library Section Header & Filter Bar */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+            Tu biblioteca
+          </h2>
+          <span className="text-xs text-[var(--text-muted)] tabular-nums">
+            {filteredTexts.length}{' '}
+            {filteredTexts.length === 1 ? 'lectura' : 'lecturas'}
+          </span>
         </div>
 
-        <select
-          value={levelFilter}
-          onChange={(e) => setLevelFilter(e.target.value)}
-          aria-label="Filtrar por nivel"
-          className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
-        >
-          <option value="ALL">Nivel: Todos</option>
-          {CEFR_LEVELS.map((lvl) => (
-            <option key={lvl} value={lvl}>
-              {lvl}
-            </option>
-          ))}
-        </select>
+        <div className="surface-card p-3 sm:p-4 flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search
+              className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar lectura por título o contenido..."
+              aria-label="Buscar lectura por título o contenido"
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30 focus:border-[var(--accent-primary)]"
+            />
+          </div>
 
-        <select
-          value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          aria-label="Filtrar por origen"
-          className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
-        >
-          <option value="ALL">Origen: Todos</option>
-          <option value="url">URL</option>
-          <option value="file">Archivo (.pdf/.txt/.srt)</option>
-          <option value="manual">Manual</option>
-        </select>
+          <select
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            aria-label="Filtrar por nivel"
+            className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+          >
+            <option value="ALL">Nivel: Todos</option>
+            {CEFR_LEVELS.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
 
-        <button
-          type="button"
-          onClick={() => setShowAllLanguages((prev) => !prev)}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-            showAllLanguages
-              ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
-              : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-          }`}
-        >
-          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{showAllLanguages ? 'Todos los idiomas' : `Solo ${activeLanguage.name}`}</span>
-        </button>
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            aria-label="Filtrar por origen"
+            className="px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] text-sm text-[var(--text-primary)]"
+          >
+            <option value="ALL">Origen: Todos</option>
+            <option value="url">URL</option>
+            <option value="file">Archivo (.pdf/.txt/.srt)</option>
+            <option value="manual">Manual</option>
+          </select>
+
+          <button
+            type="button"
+            data-testid="filter-only-suggested-btn"
+            aria-pressed={onlySuggested}
+            onClick={() => setOnlySuggested((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+              onlySuggested
+                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Solo sugeridas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAllLanguages((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+              showAllLanguages
+                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                : 'bg-[var(--bg-canvas)] border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showAllLanguages ? 'Todos los idiomas' : `Solo ${activeLanguage.name}`}</span>
+          </button>
+        </div>
       </div>
 
       {/* Readings Grid */}
@@ -684,101 +797,162 @@ export function TextsLibraryClient({ initialTexts, languages }: TextsLibraryClie
             No se encontraron lecturas con estos filtros.
           </p>
           <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
-            Prueba importando una URL, subiendo un archivo o activando todos los idiomas.
+            {onlySuggested
+              ? 'Aún no has importado una lectura sugerida en tu biblioteca. Pulsa «Leer ahora» en cualquiera de las recomendaciones i+1 arriba.'
+              : 'Prueba importando una URL, subiendo un archivo o activando todos los idiomas.'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredTexts.map((text) => (
-            <div
-              key={text.id}
-              className="surface-card-interactive p-6 flex flex-col justify-between gap-5"
-            >
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full font-medium ${
-                      text.source === 'url'
-                        ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {SOURCE_LABELS[text.source]}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold">
-                    {text.level}
-                  </span>
-                  {showAllLanguages && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-                      {text.languageName}
-                    </span>
-                  )}
-                  <span className="ml-auto inline-flex items-center gap-1">
-                    {text.audio_status === 'ready' ? (
-                      <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-semibold">
-                        <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Audio
+          {filteredTexts.map((text) => {
+            const isRatingBusy = ratingBusyId === text.id;
+            return (
+              <div
+                key={text.id}
+                data-testid="library-reading-card"
+                className="surface-card-interactive p-6 flex flex-col justify-between gap-5"
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {text.is_suggested && (
+                      <span
+                        data-testid="suggested-library-badge"
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)] font-semibold"
+                      >
+                        <Sparkles className="w-3 h-3" aria-hidden="true" />
+                        Lectura sugerida
                       </span>
-                    ) : (
-                      <span className="text-[var(--text-faint)]">{text.estimatedMinutes} min</span>
                     )}
-                  </span>
-                </div>
-
-                <Link
-                  href={`/texts/${text.id}`}
-                  className="block group"
-                >
-                  <h2
-                    dir={text.isRtl ? 'rtl' : 'ltr'}
-                    className="font-reader text-lg font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-text)] leading-snug line-clamp-2 transition-colors"
-                  >
-                    {text.title}
-                  </h2>
-                </Link>
-
-                {text.source_url && (
-                  <p className="text-xs text-[var(--text-muted)] truncate">
-                    {text.source_url.replace(/^https?:\/\//, '')}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--accent-primary)] rounded-full transition-all"
-                      style={{ width: `${text.knownPercentage}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2 tabular-nums">
-                    <span>{text.knownPercentage}% conocidas</span>
-                    <span>
-                      {text.word_count} pal. · {text.estimatedMinutes} min
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-medium ${
+                        text.source === 'url'
+                          ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]'
+                          : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {SOURCE_LABELS[text.source]}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold">
+                      {text.level}
+                    </span>
+                    {showAllLanguages && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                        {text.languageName}
+                      </span>
+                    )}
+                    <span className="ml-auto inline-flex items-center gap-1">
+                      {text.audio_status === 'ready' ? (
+                        <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-semibold">
+                          <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Audio
+                        </span>
+                      ) : (
+                        <span className="text-[var(--text-faint)]">{text.estimatedMinutes} min</span>
+                      )}
                     </span>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2">
                   <Link
                     href={`/texts/${text.id}`}
-                    className="flex-1 text-center py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-primary)] text-[var(--text-primary)] hover:text-white text-sm font-semibold transition-colors"
+                    className="block group"
                   >
-                    Abrir lectura
+                    <h2
+                      dir={text.isRtl ? 'rtl' : 'ltr'}
+                      className="font-reader text-lg font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-text)] leading-snug line-clamp-2 transition-colors"
+                    >
+                      {text.title}
+                    </h2>
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(text.id, text.title)}
-                    aria-label={`Eliminar ${text.title}`}
-                    className="p-2.5 rounded-xl border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--state-error-bg)] hover:text-[var(--state-error-text)] hover:border-[var(--state-error-border)] transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
+
+                  {Array.isArray(text.topics) && text.topics.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {text.topics.slice(0, 2).map((topicId) => (
+                        <span
+                          key={topicId}
+                          className="px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-muted)]"
+                        >
+                          {getTopicLabel(topicId)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {text.source_url && (
+                    <p className="text-xs text-[var(--text-muted)] truncate">
+                      {text.source_url.replace(/^https?:\/\//, '')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent-primary)] rounded-full transition-all"
+                        style={{ width: `${text.knownPercentage}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2 tabular-nums">
+                      <span>{text.knownPercentage}% conocidas</span>
+                      <span>
+                        {text.word_count} pal. · {text.estimatedMinutes} min
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      href={`/texts/${text.id}`}
+                      className="flex-1 text-center py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--accent-primary)] text-[var(--text-primary)] hover:text-white text-sm font-semibold transition-colors"
+                    >
+                      Abrir lectura
+                    </Link>
+
+                    <button
+                      type="button"
+                      disabled={isRatingBusy}
+                      aria-pressed={text.user_rating === 1}
+                      aria-label={`Me gustó ${text.title}`}
+                      title="Me gustó (recomendar más lecturas similares)"
+                      onClick={() => void handleRateText(text, 1)}
+                      className={`p-2.5 rounded-xl border transition-colors disabled:opacity-50 ${
+                        text.user_rating === 1
+                          ? 'bg-[var(--state-success-bg)] border-[var(--state-success-border)] text-[var(--state-success-text)]'
+                          : 'border-[var(--border-default)] text-[var(--text-muted)] hover:border-[var(--state-success-border)] hover:text-[var(--state-success-text)]'
+                      }`}
+                    >
+                      <ThumbsUp className="w-4 h-4" aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isRatingBusy}
+                      aria-pressed={text.user_rating === -1}
+                      aria-label={`No me gustó ${text.title}`}
+                      title="No me gustó (evitar lecturas similares)"
+                      onClick={() => void handleRateText(text, -1)}
+                      className={`p-2.5 rounded-xl border transition-colors disabled:opacity-50 ${
+                        text.user_rating === -1
+                          ? 'bg-[var(--state-error-bg)] border-[var(--state-error-border)] text-[var(--state-error-text)]'
+                          : 'border-[var(--border-default)] text-[var(--text-muted)] hover:border-[var(--state-error-border)] hover:text-[var(--state-error-text)]'
+                      }`}
+                    >
+                      <ThumbsDown className="w-4 h-4" aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(text.id, text.title)}
+                      aria-label={`Eliminar ${text.title}`}
+                      className="p-2.5 rounded-xl border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--state-error-bg)] hover:text-[var(--state-error-text)] hover:border-[var(--state-error-border)] transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

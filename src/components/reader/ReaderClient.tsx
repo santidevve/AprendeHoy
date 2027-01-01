@@ -18,6 +18,8 @@ import {
   Pencil,
   Play,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
   X,
 } from 'lucide-react';
@@ -145,6 +147,44 @@ export function ReaderClient({
       }
     };
   }, []);
+
+  // Affective reading rating (feeds Krashen i+1 recommendation affinity)
+  const [textRating, setTextRating] = useState<-1 | 1 | null>(
+    text.user_rating ?? null
+  );
+  const [ratingSaving, setRatingSaving] = useState(false);
+
+  const handleRateReading = useCallback(
+    async (rating: 1 | -1) => {
+      if (ratingSaving) return;
+      const nextRating = textRating === rating ? null : rating;
+      setRatingSaving(true);
+      try {
+        const res = await fetch(`/api/texts/${text.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userRating: nextRating }),
+        });
+        if (!res.ok) {
+          showToast('No se pudo guardar tu valoración.', 'error');
+          return;
+        }
+        setTextRating(nextRating);
+        if (nextRating === 1) {
+          showToast('¡Genial! Recomendaremos lecturas similares para ti');
+        } else if (nextRating === -1) {
+          showToast('Entendido. Evitaremos temas similares en el futuro');
+        } else {
+          showToast('Valoración eliminada');
+        }
+      } catch {
+        showToast('Error de conexión al valorar la lectura.', 'error');
+      } finally {
+        setRatingSaving(false);
+      }
+    },
+    [ratingSaving, textRating, text.id, showToast]
+  );
 
   // Local override map synced with DB masteryLevel
   const masteryStorageKey = `vocaverso:mastery:${text.language_id}`;
@@ -1746,7 +1786,16 @@ export function ReaderClient({
               >
                 {text.title}
               </h1>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-muted)] tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)] tabular-nums">
+                {text.is_suggested && (
+                  <span
+                    data-testid="reader-suggested-badge"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[11px] font-semibold text-[var(--accent-text)]"
+                  >
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                    <span>Lectura sugerida</span>
+                  </span>
+                )}
                 <span>
                   {text.languageName} · {text.level}
                 </span>
@@ -2334,10 +2383,58 @@ export function ReaderClient({
             </>
           )}
 
+          {/* Affective Reading Feedback Bar (Krashen Affective Filter / Taste Engine) */}
+          <div
+            dir="ltr"
+            data-testid="reader-affective-feedback"
+            className="mt-10 p-4 sm:p-5 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-[66ch] mx-auto"
+          >
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                ¿Qué te pareció esta lectura?
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Tu valoración mejora tus próximas recomendaciones i+1 según tus intereses.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={ratingSaving}
+                data-testid="reader-like-btn"
+                aria-pressed={textRating === 1}
+                onClick={() => void handleRateReading(1)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  textRating === 1
+                    ? 'bg-[var(--state-success-bg)] border-[var(--state-success-border)] text-[var(--state-success-text)]'
+                    : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--state-success-border)] hover:text-[var(--state-success-text)]'
+                }`}
+              >
+                <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Me gustó</span>
+              </button>
+              <button
+                type="button"
+                disabled={ratingSaving}
+                data-testid="reader-dislike-btn"
+                aria-pressed={textRating === -1}
+                onClick={() => void handleRateReading(-1)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  textRating === -1
+                    ? 'bg-[var(--state-error-bg)] border-[var(--state-error-border)] text-[var(--state-error-text)]'
+                    : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--state-error-border)] hover:text-[var(--state-error-text)]'
+                }`}
+              >
+                <ThumbsDown className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>No me gustó</span>
+              </button>
+            </div>
+          </div>
+
           {/* Subtle Calm Footer Hint + Mastery Scale Legend */}
           <div
             dir="ltr"
-            className="mt-10 pt-5 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--text-muted)] max-w-[66ch] mx-auto"
+            className="mt-6 pt-5 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--text-muted)] max-w-[66ch] mx-auto"
           >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {MASTERY_LEVELS.map((lvl) => (

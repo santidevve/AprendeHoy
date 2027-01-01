@@ -87,8 +87,48 @@ export interface TextRow {
   audio_status: AudioStatus;
   audio_duration_seconds: number | null;
   audio_timings?: StoredAudioTimings | null;
+  is_suggested?: boolean;
+  topics?: string[];
+  user_rating?: -1 | 1 | null;
+  rated_at?: string | null;
   last_read_progress: number;
   last_read_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SuggestedReadingStatus = "suggested" | "imported" | "dismissed";
+
+export type KrashenBandType =
+  | "ideal_i_plus_1"
+  | "comfort"
+  | "stretch"
+  | "too_easy"
+  | "too_hard";
+
+/** 4b. public.suggested_readings */
+export interface SuggestedReadingRow {
+  id: string;
+  user_id: string;
+  language_id: number;
+  source_url: string;
+  source_domain: string;
+  title: string;
+  excerpt: string;
+  body: string;
+  estimated_level: CefrLevel;
+  word_count: number;
+  topics: string[];
+  keywords: string[];
+  krashen_score: number;
+  affinity_score: number;
+  overall_score: number;
+  known_word_ratio: number;
+  krashen_band: KrashenBandType;
+  reason_es: string;
+  status: SuggestedReadingStatus;
+  user_rating: -1 | 1 | null;
+  imported_text_id: string | null;
   created_at: string;
   updated_at: string;
 }

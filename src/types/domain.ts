@@ -237,6 +237,40 @@ export interface ListTextsFilter {
   q?: string;
 }
 
+export interface SuggestedReadingItem {
+  id: string;
+  languageId: number;
+  languageCode: string;
+  languageName: string;
+  isRtl: boolean;
+  sourceUrl: string;
+  sourceDomain: string;
+  title: string;
+  excerpt: string;
+  estimatedLevel: CefrLevel;
+  wordCount: number;
+  estimatedMinutes: number;
+  topics: string[];
+  keywords: string[];
+  krashenScore: number;
+  affinityScore: number;
+  overallScore: number;
+  knownWordRatio: number;
+  krashenBand: "ideal_i_plus_1" | "comfort" | "stretch" | "too_easy" | "too_hard";
+  reasonEs: string;
+  status: "suggested" | "imported" | "dismissed";
+  userRating: -1 | 1 | null;
+  importedTextId: string | null;
+  createdAt: string;
+}
+
+export interface AffectiveTasteSummary {
+  likedCount: number;
+  dislikedCount: number;
+  topLikedTopics: string[];
+  topDislikedTopics: string[];
+}
+
 export interface CreateTextInput {
   languageId: number;
   title: string;
@@ -245,6 +279,8 @@ export interface CreateTextInput {
   source: TextSource;
   sourceUrl?: string | null;
   wordCount?: number;
+  isSuggested?: boolean;
+  topics?: string[];
 }
 
 export interface UpdateTextInput {
@@ -256,6 +292,9 @@ export interface UpdateTextInput {
   audioPath?: string | null;
   audioDurationSeconds?: number | null;
   audioTimings?: StoredAudioTimings | null;
+  isSuggested?: boolean;
+  topics?: string[];
+  userRating?: -1 | 1 | null;
 }
 
 export interface ExternalTermPayload {

@@ -5,6 +5,7 @@ import type {
   ProfileRow,
   ReviewLogRow,
   Sm2Quality,
+  SuggestedReadingRow,
   TextRow,
   UserLanguageRow,
   UserVocabularyRow,
@@ -29,6 +30,7 @@ export interface DemoStoreState {
   languages: LanguageRow[];
   userLanguages: UserLanguageRow[];
   texts: TextRow[];
+  suggestedReadings: SuggestedReadingRow[];
   vocabularyTerms: VocabularyTermRow[];
   userVocabulary: UserVocabularyRow[];
   dailyStudyLogs: DailyStudyLogRow[];
@@ -1104,6 +1106,7 @@ function createInitialDemoStore(): DemoStoreState {
     languages,
     userLanguages,
     texts,
+    suggestedReadings: [],
     vocabularyTerms,
     userVocabulary,
     dailyStudyLogs,

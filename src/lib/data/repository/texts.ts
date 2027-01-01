@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { classifyArticleTopics } from "@/lib/krashen";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseAdminConfigured, isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -41,8 +42,8 @@ import {
 
 const TEXT_LIST_COLUMNS =
   "id, user_id, language_id, title, level, source, source_url, word_count, " +
-  "audio_path, audio_status, audio_duration_seconds, last_read_progress, " +
-  "last_read_at, created_at, updated_at";
+  "audio_path, audio_status, audio_duration_seconds, is_suggested, topics, " +
+  "user_rating, rated_at, last_read_progress, last_read_at, created_at, updated_at";
 
 type TextListRow = Omit<TextRow, "body"> & { body?: string };
 
@@ -330,6 +331,11 @@ export async function createText(
       ? input.wordCount
       : extractWordsInternal(input.body, langCode).totalWords;
 
+  const computedTopics =
+    input.topics && input.topics.length > 0
+      ? input.topics
+      : classifyArticleTopics(input.title, input.body, langCode).topics;
+
   if (!isSupabaseConfigured()) {
     const store = getDemoStore();
     const nowIso = new Date().toISOString();
@@ -346,6 +352,10 @@ export async function createText(
       audio_path: null,
       audio_status: "none",
       audio_duration_seconds: null,
+      is_suggested: input.isSuggested ?? false,
+      topics: computedTopics,
+      user_rating: null,
+      rated_at: null,
       last_read_progress: 0,
       last_read_at: null,
       created_at: nowIso,
@@ -368,6 +378,8 @@ export async function createText(
       source_url: input.sourceUrl ?? null,
       word_count: computedWordCount,
       audio_status: "none",
+      is_suggested: input.isSuggested ?? false,
+      topics: computedTopics,
       last_read_progress: 0,
     })
     .select("*")
@@ -414,6 +426,8 @@ export async function updateText(
   textId: string,
   input: UpdateTextInput
 ): Promise<TextRow | null> {
+  const nowIso = new Date().toISOString();
+
   if (!isSupabaseConfigured()) {
     const store = getDemoStore();
     const found = store.texts.find(
@@ -438,7 +452,17 @@ export async function updateText(
     if (input.audioTimings !== undefined) {
       found.audio_timings = input.audioTimings;
     }
-    found.updated_at = new Date().toISOString();
+    if (input.isSuggested !== undefined) {
+      found.is_suggested = input.isSuggested;
+    }
+    if (input.topics !== undefined) {
+      found.topics = input.topics;
+    }
+    if (input.userRating !== undefined) {
+      found.user_rating = input.userRating;
+      found.rated_at = input.userRating === null ? null : nowIso;
+    }
+    found.updated_at = nowIso;
     return { ...found };
   }
 
@@ -459,6 +483,16 @@ export async function updateText(
   }
   if (input.audioTimings !== undefined) {
     patch.audio_timings = input.audioTimings;
+  }
+  if (input.isSuggested !== undefined) {
+    patch.is_suggested = input.isSuggested;
+  }
+  if (input.topics !== undefined) {
+    patch.topics = input.topics;
+  }
+  if (input.userRating !== undefined) {
+    patch.user_rating = input.userRating;
+    patch.rated_at = input.userRating === null ? null : nowIso;
   }
 
   const supabase = await createClient();
