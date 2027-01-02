@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
-  BookOpen,
   Flame,
   Layers,
   TrendingUp,
@@ -25,7 +24,12 @@ import {
 } from 'recharts';
 import { useAppShell } from '@/components/AppShellContext';
 import { BinancePayCard } from '@/components/dashboard/BinancePayCard';
-import type { DashboardStats, StatsRange, TextListItem } from '@/types/domain';
+import {
+  CEFR_LEVELS,
+  type DashboardStats,
+  type StatsRange,
+  type TextListItem,
+} from '@/types/domain';
 
 interface DashboardClientProps {
   initialStats: DashboardStats;
@@ -86,108 +90,134 @@ export function DashboardClient({
       : 0;
 
   return (
-    <div className="space-y-8">
-      {/* Header + Range Selector */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Hola, {user.name.split(' ')[0]}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Tu progreso diario en {activeLanguage.name} · Nivel {activeLanguage.level}
-          </p>
+    <div className="space-y-9">
+      {/* Figma v2 Top Eyebrow + Language Pill + Editorial Greeting */}
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="eyebrow-label">Tu espacio / Inicio</span>
+          <div className="flex items-center gap-2.5">
+            <span className="px-3 py-1 rounded-full bg-[var(--bg-card)] border border-[var(--border-default)] text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+              {activeLanguage.name} / {activeLanguage.level}
+            </span>
+            <div
+              role="group"
+              aria-label="Rango de estadísticas"
+              className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)]"
+            >
+              {(['7d', '30d', '90d'] as StatsRange[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => handleRangeChange(r)}
+                  disabled={loadingRange}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                    range === r
+                      ? 'bg-[var(--accent-primary)] text-[#1F1B16]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div
-          role="group"
-          aria-label="Rango de estadísticas"
-          className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] shadow-2xs self-start"
-        >
-          {(['7d', '30d', '90d'] as StatsRange[]).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => handleRangeChange(r)}
-              disabled={loadingRange}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                range === r
-                  ? 'bg-[var(--accent-primary)] text-white shadow-2xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {r}
-            </button>
-          ))}
+        <div className="space-y-1.5">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)]">
+            ¡Hola, {user.name.split(' ')[0]}!
+          </h1>
+          <p className="text-sm sm:text-base text-[var(--text-secondary)]">
+            Una página, unas palabras nuevas y un paso más en {activeLanguage.name.toLowerCase()}.
+          </p>
         </div>
       </header>
 
-      {/* Primary Action Strip: Continue Reading + Daily SRS */}
+      {/* Primary Action Strip: Figma v2 Split Continue Reading Card + Daily SRS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 surface-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="lg:col-span-8 surface-card overflow-hidden">
           {recentText ? (
-            <>
-              <div className="min-w-0 flex-1 space-y-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
-                    Continúa leyendo
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                    {SOURCE_LABELS[recentText.source] ?? recentText.source} · {recentText.level}
-                  </span>
-                  {recentText.audio_status === 'ready' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--accent-soft-bg)] text-[var(--accent-text)] border border-[var(--accent-soft-border)]">
-                      <Volume2 className="w-3 h-3" aria-hidden="true" />
-                      Audio listo
-                    </span>
-                  )}
-                </div>
-
-                <h2 className="text-xl font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 h-full">
+              {/* Warm Book Cover Panel (Figma v2) */}
+              <div className="sm:col-span-5 bg-[var(--bg-warm-tint)] p-6 flex flex-col justify-between gap-6 border-b sm:border-b-0 sm:border-r border-[var(--border-default)]">
+                <span className="eyebrow-label">
+                  Vocaverso / {SOURCE_LABELS[recentText.source] ?? recentText.source}
+                </span>
+                <p className="font-reader text-xl sm:text-2xl font-medium text-[var(--text-primary)] leading-snug line-clamp-3">
                   {recentText.title}
-                </h2>
-
-                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                  {recentText.estimatedMinutes} min de lectura ·{' '}
-                  <strong className="text-[var(--text-secondary)] font-semibold">
-                    {recentText.knownPercentage}%
-                  </strong>{' '}
-                  vocabulario conocido
                 </p>
-
-                <div className="pt-1.5 flex items-center gap-3">
-                  <div className="flex-1 h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
-                      style={{ width: `${Math.max(4, recentText.last_read_progress)}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums shrink-0">
-                    {recentText.last_read_progress}%
-                  </span>
-                </div>
+                <span className="eyebrow-label">
+                  {recentText.languageName} · {recentText.estimatedMinutes} min
+                </span>
               </div>
 
-              <Link
-                href={`/texts/${recentText.id}`}
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] text-white text-sm font-semibold shadow-xs transition-all"
-              >
-                <BookOpen className="w-4 h-4" aria-hidden="true" />
-                <span>Abrir lector</span>
-              </Link>
-            </>
+              {/* Right Progress & CTA Panel */}
+              <div className="sm:col-span-7 p-6 sm:p-7 flex flex-col justify-between gap-5">
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="eyebrow-label">Continuar lectura</span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                      {recentText.level}
+                    </span>
+                    {recentText.audio_status === 'ready' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
+                        <Volume2 className="w-3 h-3" aria-hidden="true" />
+                        Audio
+                      </span>
+                    )}
+                  </div>
+
+                  <h2 className="text-xl font-bold text-[var(--text-primary)] leading-snug line-clamp-2">
+                    {recentText.title}
+                  </h2>
+
+                  <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                    {recentText.knownPercentage}% de vocabulario conocido · {recentText.word_count} palabras
+                  </p>
+
+                  <div className="pt-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[var(--text-secondary)]">
+                        Avance de la lectura
+                      </span>
+                      <span className="font-bold text-[var(--accent-text)] tabular-nums">
+                        {recentText.last_read_progress}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
+                        style={{ width: `${Math.max(4, recentText.last_read_progress)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <Link
+                    href={`/texts/${recentText.id}`}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
+                  >
+                    <span>Seguir leyendo</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </div>
           ) : (
-            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="p-7 w-full flex flex-col sm:flex-row sm:items-center justify-between gap-5">
               <div className="space-y-1.5">
-                <p className="text-base font-semibold text-[var(--text-primary)]">
+                <span className="eyebrow-label block">Empieza hoy</span>
+                <p className="text-lg font-bold text-[var(--text-primary)]">
                   Tu biblioteca en {activeLanguage.name} está lista
                 </p>
-                <p className="text-sm text-[var(--text-muted)] max-w-md">
-                  Importa un artículo web, sube un archivo .pdf, .txt o .srt, o pega un texto para empezar a leer con audio y diccionario.
+                <p className="text-sm text-[var(--text-secondary)] max-w-md">
+                  Explora las lecturas sugeridas a tu nivel o importa un artículo web para empezar a leer con audio.
                 </p>
               </div>
               <Link
                 href="/texts"
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold transition-colors"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
               >
                 <span>Ir a Lecturas</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -199,15 +229,10 @@ export function DashboardClient({
         <div className="lg:col-span-4 surface-card p-6 sm:p-7 flex flex-col justify-between gap-5">
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--text-muted)] font-medium">
-                Meta hoy ·{' '}
-                <strong className="text-[var(--text-primary)] tabular-nums">
-                  {stats.todayMinutes}/{stats.dailyGoalMinutes} min
-                </strong>
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent-text)] tabular-nums">
+              <span className="eyebrow-label">Meta de hoy</span>
+              <span className="inline-flex items-center gap-1 font-bold text-[var(--accent-text)] tabular-nums">
                 <Flame className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
-                {stats.streakDays}d
+                {stats.todayMinutes}/{stats.dailyGoalMinutes} min
               </span>
             </div>
 
@@ -219,12 +244,12 @@ export function DashboardClient({
             </div>
 
             <div className="pt-1">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
                 {stats.dueTodayCount > 0
                   ? `${stats.dueTodayCount} tarjetas por repasar`
                   : 'Repaso SRS al día'}
               </h2>
-              <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
                 {stats.dueTodayCount > 0
                   ? `Aproximadamente ${stats.estimatedReviewMinutes} min para reforzar tu vocabulario.`
                   : 'Guarda palabras desde el lector para repasarlas con SM-2.'}
@@ -234,7 +259,7 @@ export function DashboardClient({
 
           <Link
             href="/review"
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] text-sm font-semibold transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] text-sm font-bold transition-colors"
           >
             <Layers className="w-4 h-4" aria-hidden="true" />
             <span>{stats.dueTodayCount > 0 ? 'Empezar repaso' : 'Ver mis tarjetas'}</span>
@@ -243,56 +268,83 @@ export function DashboardClient({
         </div>
       </div>
 
-      {/* 4 KPI Cards */}
+      {/* 4 KPI Cards (Figma v2 Progreso style with terracotta eyebrows) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         <div className="surface-card p-5 sm:p-6">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Palabras conocidas
-          </p>
-          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+          <p className="eyebrow-label">Palabras conocidas</p>
+          <p className="text-3xl font-extrabold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
             {stats.knownTotal}
           </p>
-          <p className="text-xs text-[var(--accent-text)] mt-1.5 font-medium tabular-nums">
+          <p className="text-xs text-[var(--accent-text)] mt-1.5 font-semibold tabular-nums">
             +{stats.knownDeltaInRange} en {range}
           </p>
         </div>
 
         <div className="surface-card p-5 sm:p-6">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            En aprendizaje
-          </p>
-          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+          <p className="eyebrow-label">En aprendizaje</p>
+          <p className="text-3xl font-extrabold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
             {stats.learningTotal}
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-1.5">
             Activas en tarjetas SRS
           </p>
         </div>
 
         <div className="surface-card p-5 sm:p-6">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Pendientes hoy
+          <p className="eyebrow-label">Retención SRS</p>
+          <p className="text-3xl font-extrabold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
+            {stats.retentionRate !== null ? `${stats.retentionRate}%` : '—'}
           </p>
-          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--accent-text)]">
-            {stats.dueTodayCount}
-          </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1.5">
-            {stats.dueTodayCount > 0
-              ? `~${stats.estimatedReviewMinutes} min estimados`
-              : '¡Todo completado!'}
+          <p className="text-xs text-[var(--text-secondary)] mt-1.5 tabular-nums">
+            {stats.reviewsInRange} repasos en {range}
           </p>
         </div>
 
         <div className="surface-card p-5 sm:p-6">
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            Retención SRS
+          <p className="eyebrow-label">Nivel CEFR</p>
+          <p className="text-3xl font-extrabold mt-2 tracking-tight text-[var(--text-primary)]">
+            {activeLanguage.level}
           </p>
-          <p className="text-3xl font-bold mt-2 tabular-nums tracking-tight text-[var(--text-primary)]">
-            {stats.retentionRate !== null ? `${stats.retentionRate}%` : '—'}
+          <p className="text-xs text-[var(--text-secondary)] mt-1.5">
+            {activeLanguage.name}
           </p>
-          <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums">
-            {stats.reviewsInRange} repasos en {range}
-          </p>
+        </div>
+      </div>
+
+      {/* Camino CEFR Strip (Figma v2 Progreso) */}
+      <div className="surface-card p-5 sm:p-6 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Camino CEFR
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Tu progreso actual en {activeLanguage.name} hacia el siguiente nivel.
+            </p>
+          </div>
+          <Link
+            href="/settings#nivel-lectura"
+            className="px-3 py-1 rounded-full bg-[var(--accent-soft-bg)] text-[11px] font-bold text-[var(--accent-text)] hover:bg-[var(--accent-soft-surface)] transition-colors"
+          >
+            Nivel {activeLanguage.level}
+          </Link>
+        </div>
+        <div className="grid grid-cols-6 gap-2">
+          {CEFR_LEVELS.map((lvl) => {
+            const isCurrent = lvl === activeLanguage.level;
+            return (
+              <div
+                key={lvl}
+                className={`py-2.5 text-center rounded-xl border text-xs font-bold transition-colors ${
+                  isCurrent
+                    ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-[var(--accent-text)]'
+                    : 'bg-[var(--bg-subtle)] border-[var(--border-default)] text-[var(--text-muted)]'
+                }`}
+              >
+                {lvl}
+              </div>
+            );
+          })}
         </div>
       </div>
 

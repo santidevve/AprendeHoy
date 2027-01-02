@@ -1,202 +1,268 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  BookOpen,
-  Headphones,
-  Layers,
-  LineChart,
-  Mic,
-  Smartphone,
-} from 'lucide-react';
+import { ArrowUpRight, Play } from 'lucide-react';
 import { VocaversoBrandMark } from '@/components/AppShell';
 
 export const metadata: Metadata = {
   title: 'Vocaverso — Aprende idiomas leyendo textos reales',
   description:
-    'Lee artículos reales en 8 idiomas con narración neuronal gratuita (MS Edge TTS), guarda vocabulario y consolídalo con repetición espaciada SM-2. PWA instalable con modo Teacher Virtual por voz.',
+    'Lee artículos reales en 8 idiomas con narración neuronal gratuita (MS Edge TTS), guarda vocabulario y consolídalo con repetición espaciada SM-2. PWA instalable con Teacher IA por voz.',
   openGraph: {
     title: 'Vocaverso — Aprende idiomas leyendo textos reales',
     description:
-      'Lectura inmersiva, audio neuronal gratuito y repaso espaciado SM-2. Sin suscripciones y con un modo demostración para probarlo al instante.',
+      'Lectura inmersiva, audio neuronal gratuito y repaso espaciado SM-2. Sin suscripciones y con modo demostración para probar al instante.',
     type: 'website',
     siteName: 'Vocaverso',
   },
 };
 
-const FEATURES = [
+const LANGUAGE_CODES = [
+  { code: 'EN', name: 'Inglés' },
+  { code: 'FR', name: 'Francés' },
+  { code: 'DE', name: 'Alemán' },
+  { code: 'IT', name: 'Italiano', active: true },
+  { code: 'PT', name: 'Portugués' },
+  { code: 'JA', name: 'Japonés' },
+  { code: 'AR', name: 'Árabe' },
+  { code: 'ES', name: 'Español' },
+];
+
+const METHOD_STEPS = [
   {
-    icon: BookOpen,
-    title: 'Lee textos reales',
+    num: '01',
+    title: 'Elige un texto',
     description:
-      'Importa artículos desde cualquier URL, sube archivos .pdf, .txt o subtítulos .srt, o pega texto por nivel CEFR (A1–C2). Incluye japonés con segmentación nativa y soporte RTL para árabe.',
+      'Importa un artículo, un archivo o elige una lectura sugerida a tu nivel en la biblioteca.',
   },
   {
-    icon: Headphones,
-    title: 'Escucha narración neuronal',
+    num: '02',
+    title: 'Lee y escucha',
     description:
-      'Audio TTS sincronizado palabra por palabra con las voces neuronales de MS Edge, sin API keys ni costos. Controla la velocidad y escucha mientras lees.',
+      'Toca una palabra para ver su traducción y escucha cómo suena en contexto.',
   },
   {
-    icon: Layers,
-    title: 'Consolida vocabulario con SM-2',
+    num: '03',
+    title: 'Recuerda lo leído',
     description:
-      'Guarda cualquier palabra o frase en tus tarjetas SRS con un toque. Repaso diario con algoritmo SM-2, atajos de teclado y exportación a CSV y Anki.',
-  },
-  {
-    icon: Mic,
-    title: 'Practica con el Teacher Virtual',
-    description:
-      'Conversa por voz con un profesor de IA en tu idioma meta, con escenarios guiados y vocabulario extraído de tus propias lecturas.',
-  },
-  {
-    icon: LineChart,
-    title: 'Mide tu progreso real',
-    description:
-      'Minutos reales de lectura y repaso por día, racha, tasa de retención SRS y palabras en aprendizaje, con rangos de 7, 30 y 90 días.',
-  },
-  {
-    icon: Smartphone,
-    title: 'Instálala como app',
-    description:
-      'PWA instalable en móvil y escritorio con caché offline para seguir leyendo y repasando desde cualquier lugar.',
+      'Guarda vocabulario y repásalo con tarjetas espaciadas SM-2 antes de olvidarlo.',
   },
 ];
 
-const STEPS = [
+const TOOLBOX_TOP = [
   {
-    step: '01',
-    title: 'Importa o pega un texto',
+    eyebrow: '01 / ESCUCHA',
+    title: 'Audio TTS',
     description:
-      'Cualquier artículo web, PDF, subtítulo o texto propio. Vocaverso detecta el idioma y lo prepara para lectura interactiva.',
+      'Escucha el texto con resaltado sincronizado palabra por palabra y regula la velocidad.',
   },
   {
-    step: '02',
-    title: 'Traduce y guarda tarjetas',
+    eyebrow: '02 / MEMORIA',
+    title: 'Tarjetas SRS',
     description:
-      'Toca cualquier palabra o frase para ver su traducción, escucharla y guardarla en tu mazo de tarjetas SRS en un segundo.',
+      'Repasa con intervalos adaptados a lo que recuerdas y exporta a CSV o Anki.',
   },
   {
-    step: '03',
-    title: 'Repasa sin olvidar',
+    eyebrow: '03 / CONVERSACIÓN',
+    title: 'Teacher IA',
     description:
-      'Las tarjetas SM-2 vuelven justo antes de que las olvides. Tu racha y estadísticas reflejan el avance real día a día.',
+      'Practica misiones con voz o texto usando el vocabulario de tus propias lecturas.',
   },
 ];
 
-const LANGUAGES = [
-  'Inglés',
-  'Francés',
-  'Alemán',
-  'Italiano',
-  'Portugués',
-  'Japonés',
-  'Árabe',
-  'Español',
+const TOOLBOX_BOTTOM = [
+  {
+    eyebrow: '04 / SEGUIMIENTO',
+    title: 'Progreso',
+    description:
+      'Sigue tus minutos de lectura, tu racha diaria, la retención SRS y tu camino CEFR.',
+  },
+  {
+    eyebrow: '05 / ACCESO',
+    title: 'App instalable (PWA)',
+    description:
+      'Abre Vocaverso desde el escritorio o móvil sin pasar por una tienda.',
+  },
 ];
 
 export default function LandingPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Header */}
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/90 backdrop-blur-md border-b border-[var(--border-default)]">
-        <div className="max-w-6xl mx-auto flex items-center justify-between px-6 sm:px-10 py-4">
-          <Link href="/" className="flex items-center gap-3">
-            <VocaversoBrandMark />
-            <span className="font-bold text-lg tracking-tight">Vocaverso</span>
+      {/* Sticky Editorial Header (Figma v2) */}
+      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md border-b border-[var(--border-default)]">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4 px-6 sm:px-10 py-4">
+          <Link href="/" className="flex items-center gap-2.5">
+            <VocaversoBrandMark size="sm" />
+            <span className="font-reader text-xl font-medium tracking-tight text-[var(--text-primary)]">
+              vocaverso
+            </span>
           </Link>
-          <nav className="flex items-center gap-6 text-sm">
-            <Link
-              href="/tutoriales"
-              className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium transition-colors"
-            >
+
+          <nav
+            aria-label="Navegación principal"
+            className="hidden md:flex items-center gap-8 text-sm font-medium text-[var(--text-secondary)]"
+          >
+            <a href="#como-funciona" className="hover:text-[var(--text-primary)] transition-colors">
+              Cómo funciona
+            </a>
+            <a href="#funciones" className="hover:text-[var(--text-primary)] transition-colors">
+              Funciones
+            </a>
+            <a href="#idiomas" className="hover:text-[var(--text-primary)] transition-colors">
+              Idiomas
+            </a>
+            <Link href="/tutoriales" className="hover:text-[var(--text-primary)] transition-colors">
               Tutoriales
             </Link>
+          </nav>
+
+          <div className="flex items-center gap-2.5">
             <Link
               href="/login"
-              className="px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] text-white font-semibold shadow-xs transition-all"
+              className="px-4 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] text-xs sm:text-sm font-semibold text-[var(--text-primary)] transition-colors"
             >
               Entrar
             </Link>
-          </nav>
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-xs sm:text-sm font-bold transition-colors"
+            >
+              <span>Empezar gratis</span>
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="max-w-4xl mx-auto px-6 sm:px-10 pt-20 pb-24 sm:pt-28 sm:pb-32 text-center">
-        <h1 className="font-reader text-4xl sm:text-6xl font-medium tracking-tight leading-[1.08] max-w-3xl mx-auto text-[var(--text-primary)]">
-          Aprende idiomas leyendo{' '}
-          <span className="italic text-[var(--accent-primary)]">textos reales</span>
-        </h1>
-        <p className="max-w-2xl mx-auto mt-6 text-base sm:text-lg text-[var(--text-secondary)] leading-relaxed">
-          Importa cualquier artículo, escúchalo con narración neuronal sincronizada,
-          traduce al instante y guarda vocabulario en tus tarjetas de repaso espaciado.
-        </p>
-        <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-          <Link
-            href="/login"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] active:scale-[0.98] text-white font-semibold shadow-xs transition-all"
-          >
-            <span>Empezar ahora</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
-          <Link
-            href="/tutoriales"
-            className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] active:scale-[0.98] text-sm font-semibold text-[var(--text-primary)] transition-all"
-          >
-            Ver tutoriales
-          </Link>
-        </div>
-        <p className="mt-5 text-xs text-[var(--text-muted)]">
-          Gratis · Sin suscripciones · Incluye modo demostración para probar al instante.
-        </p>
-      </section>
+      {/* Spacious 2-Column Hero (Figma v2) */}
+      <section className="max-w-6xl mx-auto px-6 sm:px-10 py-16 sm:py-24">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+          <div className="lg:col-span-7 space-y-6">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[var(--accent-soft-bg)] text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--accent-text)]">
+              Lectura inmersiva / 08 idiomas
+            </span>
 
-      {/* Features */}
-      <section className="max-w-6xl mx-auto px-6 sm:px-10 pb-24">
-        <div className="max-w-xl mx-auto text-center mb-14 space-y-2">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Un estudio tranquilo para leer y escuchar
-          </h2>
-          <p className="text-sm text-[var(--text-muted)]">
-            Todo lo esencial para pasar de artículos reales a vocabulario activo, sin ruido visual.
-          </p>
-        </div>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((feature) => (
-            <div
-              key={feature.title}
-              className="surface-card-interactive p-7 space-y-3"
-            >
-              <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-primary)] flex items-center justify-center">
-                <feature.icon className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                {feature.title}
-              </h3>
-              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-                {feature.description}
-              </p>
+            <h1 className="font-reader text-4xl sm:text-6xl font-normal tracking-tight leading-[1.06] text-[var(--text-primary)]">
+              Aprende idiomas leyendo textos reales
+            </h1>
+
+            <p className="max-w-xl text-base sm:text-lg text-[var(--text-secondary)] leading-relaxed">
+              Lee lo que te interesa, escucha la pronunciación y convierte las palabras que encuentras en vocabulario que recuerdas.
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3.5">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
+              >
+                <span>Empezar gratis</span>
+                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/tutoriales"
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] text-sm font-semibold text-[var(--text-primary)] transition-colors"
+              >
+                Ver tutoriales
+              </Link>
             </div>
-          ))}
+
+            <p className="text-xs text-[var(--text-muted)]">
+              Sin tarjeta · A tu ritmo · Modo demostración incluido
+            </p>
+          </div>
+
+          {/* Interactive-style Reader Preview Card (Figma v2) */}
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl bg-[var(--bg-warm-tint)] border border-[var(--border-default)] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="eyebrow-label">Vista del lector</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-default)] text-[11px] font-bold text-[var(--text-primary)]">
+                  IT / A1
+                </span>
+              </div>
+
+              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--border-default)] p-5 sm:p-6 space-y-4">
+                <div className="space-y-2">
+                  <span className="eyebrow-label">01 / Lettura breve</span>
+                  <h2 className="font-reader text-2xl font-medium text-[var(--text-primary)]">
+                    Una mattina a Torino
+                  </h2>
+                  <p className="font-reader text-lg text-[var(--text-primary)] leading-relaxed">
+                    Ogni mattina{' '}
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--word-new-bg)] text-[var(--word-new-text)]">
+                      compro
+                    </span>{' '}
+                    il pane.
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] p-3.5 space-y-0.5">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    compro <span className="font-normal text-[var(--text-muted)]">/ &apos;kom.pro</span>
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    compro · del verbo comprar
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <span
+                    className="w-9 h-9 rounded-xl bg-[var(--accent-primary)] text-[#1F1B16] flex items-center justify-center shrink-0"
+                    aria-hidden="true"
+                  >
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </span>
+                  <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Escuchar la frase
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* How it works */}
-      <section className="max-w-5xl mx-auto px-6 sm:px-10 pb-24">
-        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-center mb-14">
-          Cómo funciona
-        </h2>
-        <div className="grid gap-8 sm:grid-cols-3">
-          {STEPS.map((item) => (
-            <div key={item.step} className="space-y-3">
-              <span className="inline-block font-mono text-xs font-semibold text-[var(--accent-text)] bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] px-2.5 py-1 rounded-lg">
-                {item.step}
+      {/* Language Strip Band (Figma v2) */}
+      <section
+        id="idiomas"
+        className="bg-[var(--bg-sidebar)] border-y border-[var(--border-default)]"
+      >
+        <div className="max-w-6xl mx-auto px-6 sm:px-10 py-6 flex flex-wrap items-center justify-between gap-4">
+          <span className="eyebrow-label">Elige tu próximo idioma</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {LANGUAGE_CODES.map((lang) => (
+              <span
+                key={lang.code}
+                title={lang.name}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                  lang.active
+                    ? 'bg-[var(--accent-primary)] text-[#1F1B16]'
+                    : 'bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--text-primary)]'
+                }`}
+              >
+                {lang.code}
               </span>
-              <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 01 / EL MÉTODO (Figma v2) */}
+      <section id="como-funciona" className="max-w-6xl mx-auto px-6 sm:px-10 py-20 sm:py-24 space-y-10">
+        <div className="space-y-2">
+          <span className="eyebrow-label">01 / El método</span>
+          <h2 className="font-reader text-3xl sm:text-4xl font-normal tracking-tight text-[var(--text-primary)]">
+            De una página a un hábito
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {METHOD_STEPS.map((item) => (
+            <div key={item.num} className="surface-card p-7 space-y-3">
+              <span className="eyebrow-label block">{item.num}</span>
+              <h3 className="text-lg font-bold text-[var(--text-primary)]">
                 {item.title}
               </h3>
-              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
                 {item.description}
               </p>
             </div>
@@ -204,47 +270,80 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Languages */}
-      <section className="max-w-4xl mx-auto px-6 sm:px-10 pb-24 text-center">
-        <h2 className="text-2xl font-bold tracking-tight mb-7">
-          Ocho idiomas disponibles
-        </h2>
-        <div className="flex flex-wrap justify-center gap-2.5">
-          {LANGUAGES.map((language) => (
-            <span
-              key={language}
-              className="px-4 py-2 rounded-full text-sm font-medium bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--text-secondary)] shadow-2xs"
-            >
-              {language}
-            </span>
-          ))}
+      {/* 02 / TU CAJA DE HERRAMIENTAS (Figma v2) */}
+      <section
+        id="funciones"
+        className="bg-[var(--bg-sidebar)] border-t border-[var(--border-default)]"
+      >
+        <div className="max-w-6xl mx-auto px-6 sm:px-10 py-20 sm:py-24 space-y-10">
+          <div className="space-y-2">
+            <span className="eyebrow-label">02 / Tu caja de herramientas</span>
+            <h2 className="font-reader text-3xl sm:text-4xl font-normal tracking-tight text-[var(--text-primary)]">
+              Todo conecta con lo que lees
+            </h2>
+          </div>
+
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {TOOLBOX_TOP.map((item) => (
+                <div key={item.title} className="surface-card p-7 space-y-2.5">
+                  <span className="eyebrow-label block">{item.eyebrow}</span>
+                  <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {TOOLBOX_BOTTOM.map((item) => (
+                <div key={item.title} className="surface-card p-7 space-y-2.5">
+                  <span className="eyebrow-label block">{item.eyebrow}</span>
+                  <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="max-w-5xl mx-auto px-6 sm:px-10 pb-28">
-        <div className="surface-card p-10 sm:p-14 text-center space-y-5">
-          <h2 className="font-reader text-3xl sm:text-4xl font-medium tracking-tight">
-            Tu próximo idioma empieza con un texto
+      {/* Dark Charcoal Closing CTA Band (Figma v2) */}
+      <section className="bg-[#201B17] text-[#FAF7F2]">
+        <div className="max-w-6xl mx-auto px-6 sm:px-10 py-16 sm:py-20 space-y-6">
+          <span className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#F6A672]">
+            Tu próxima lectura te espera
+          </span>
+          <h2 className="font-reader text-3xl sm:text-5xl font-normal tracking-tight text-[#FAF7F2]">
+            Una página es un buen comienzo.
           </h2>
-          <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-lg mx-auto">
-            Crea tu cuenta gratis o entra al modo demostración con lecturas de
-            ejemplo en inglés, japonés y árabe.
-          </p>
-          <div className="pt-2">
+          <div className="pt-1">
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-semibold shadow-xs transition-colors"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
             >
-              <span>Entrar a Vocaverso</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <span>Empezar gratis</span>
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </Link>
           </div>
         </div>
       </section>
 
-      <footer className="border-t border-[var(--border-default)] py-10 text-center text-xs text-[var(--text-muted)]">
-        Vocaverso — lectura inmersiva, audio TTS y repaso SRS.
+      {/* Minimalist Footer (Figma v2) */}
+      <footer className="bg-[var(--bg-canvas)] border-t border-[var(--border-default)]">
+        <div className="max-w-6xl mx-auto px-6 sm:px-10 py-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
+          <span className="font-reader text-lg font-medium text-[var(--text-primary)]">
+            vocaverso
+          </span>
+          <span>vocaverso.com · Español</span>
+        </div>
       </footer>
     </main>
   );

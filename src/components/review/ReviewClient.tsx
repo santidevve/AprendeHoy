@@ -287,123 +287,125 @@ export function ReviewClient({
   return (
     <div className="space-y-8 max-w-3xl mx-auto">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1.5">
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="eyebrow-label">Tu espacio / Tarjetas SRS</span>
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Volver al inicio</span>
           </Link>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Tarjetas SRS
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Repasa tus palabras guardadas con repetición espaciada SM-2 o consulta todo tu mazo.
-          </p>
         </div>
 
-        {/* Segmented Mode Tabs */}
-        <div
-          role="tablist"
-          aria-label="Secciones de tarjetas"
-          className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] shadow-2xs self-start shrink-0"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'session'}
-            onClick={() => setActiveTab('session')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === 'session'
-                ? 'bg-[var(--accent-primary)] text-white shadow-2xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Repasar hoy</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
-                activeTab === 'session'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {remainingInSession}
-            </span>
-          </button>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)]">
+              Repaso de vocabulario
+            </h1>
+            <p className="text-sm sm:text-base text-[var(--text-secondary)]">
+              Recupera las palabras que guardaste y programa su próximo repaso.
+            </p>
+          </div>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'deck'}
-            onClick={() => setActiveTab('deck')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === 'deck'
-                ? 'bg-[var(--accent-primary)] text-white shadow-2xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
+          {/* Segmented Mode Tabs */}
+          <div
+            role="tablist"
+            aria-label="Secciones de tarjetas"
+            className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] self-start shrink-0"
           >
-            <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Mis tarjetas</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
-                activeTab === 'deck'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'session'}
+              onClick={() => setActiveTab('session')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === 'session'
+                  ? 'bg-[var(--accent-primary)] text-[#1F1B16]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {savedCards.length}
-            </span>
-          </button>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Repasar hoy</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
+                  activeTab === 'session'
+                    ? 'bg-[#1F1B16]/15 text-[#1F1B16]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {remainingInSession}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'deck'}
+              onClick={() => setActiveTab('deck')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === 'deck'
+                  ? 'bg-[var(--accent-primary)] text-[#1F1B16]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Mis tarjetas</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
+                  activeTab === 'deck'
+                    ? 'bg-[#1F1B16]/15 text-[#1F1B16]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {savedCards.length}
+              </span>
+            </button>
+          </div>
         </div>
       </header>
 
       {activeTab === 'session' ? (
         <div className="space-y-6">
-          {/* Session Controls & Progress */}
+          {/* Figma v2 Sesión de hoy Progress Card */}
           {cards.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3 flex-1 min-w-[180px]">
-                <div className="flex-1 h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--accent-primary)] rounded-full transition-all duration-300"
-                    style={{ width: `${isFinished ? 100 : progressPct}%` }}
-                  />
-                </div>
-                <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
-                  {isFinished
-                    ? `${cards.length} / ${cards.length}`
-                    : `${index + 1} de ${cards.length}`}
+            <div className="surface-card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm font-bold text-[var(--text-primary)]">
+                  Sesión de hoy
                 </span>
+                <div className="flex items-center gap-2.5">
+                  <select
+                    id="review-sort"
+                    value={sortMode}
+                    disabled={loadingSort}
+                    onChange={(e) => void handleSortChange(e.target.value as 'priority' | 'due')}
+                    aria-label="Ordenar tarjetas de repaso"
+                    className="px-3 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-50"
+                  >
+                    <option value="priority">Prioridad SM-2</option>
+                    <option value="due">Próximo repaso</option>
+                  </select>
+                  <span className="px-2.5 py-1 rounded-full bg-[var(--accent-soft-bg)] text-xs font-bold text-[var(--accent-text)] tabular-nums shrink-0">
+                    {isFinished
+                      ? `${cards.length} / ${cards.length}`
+                      : `${index + 1} / ${cards.length}`}
+                  </span>
+                </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="review-sort"
-                  className="text-xs font-medium text-[var(--text-muted)]"
-                >
-                  Orden
-                </label>
-                <select
-                  id="review-sort"
-                  value={sortMode}
-                  disabled={loadingSort}
-                  onChange={(e) => void handleSortChange(e.target.value as 'priority' | 'due')}
-                  aria-label="Ordenar tarjetas de repaso"
-                  className="px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-50"
-                >
-                  <option value="priority">Prioridad SM-2</option>
-                  <option value="due">Próximo repaso</option>
-                </select>
+              <div className="w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--accent-primary)] rounded-full transition-all duration-300"
+                  style={{ width: `${Math.max(4, isFinished ? 100 : progressPct)}%` }}
+                />
               </div>
             </div>
           )}
 
           {isFinished ? (
             <div className="surface-card p-10 md:p-14 text-center space-y-5 shadow-[var(--shadow-flashcard)]">
-              <div className="w-14 h-14 rounded-2xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[var(--accent-primary)] flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)] flex items-center justify-center mx-auto">
                 {reviewedCount > 0 ? (
                   <CheckCircle2 className="w-7 h-7" />
                 ) : (
@@ -416,7 +418,7 @@ export function ReviewClient({
                     ? '¡Sesión de repaso completada!'
                     : 'No tienes tarjetas pendientes ahora'}
                 </h2>
-                <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
+                <p className="text-sm text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
                   {reviewedCount > 0
                     ? `Repasaste ${reviewedCount} tarjetas con ${Math.round(
                         (correctCount / reviewedCount) * 100
@@ -441,7 +443,7 @@ export function ReviewClient({
                 )}
                 <Link
                   href="/texts"
-                  className="px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold transition-colors"
+                  className="px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
                 >
                   Ir a Lecturas
                 </Link>
@@ -449,7 +451,7 @@ export function ReviewClient({
             </div>
           ) : (
             <>
-              {/* Main Studio Flashcard */}
+              {/* Main Figma v2 Flashcard (White Front / Warm Peach-Tint Back) */}
               <div
                 role="button"
                 tabIndex={0}
@@ -460,22 +462,26 @@ export function ReviewClient({
                     setFlipped(true);
                   }
                 }}
-                className="surface-card min-h-[340px] p-8 sm:p-12 md:p-14 flex flex-col items-center justify-center text-center cursor-pointer shadow-[var(--shadow-flashcard)] hover:border-[var(--border-strong)] transition-all space-y-5"
+                className={`rounded-2xl border border-[var(--border-default)] min-h-[340px] p-8 sm:p-12 md:p-14 flex flex-col items-center justify-center text-center cursor-pointer shadow-[var(--shadow-flashcard)] hover:border-[var(--border-strong)] transition-all space-y-4 ${
+                  flipped ? 'bg-[var(--bg-warm-card)]' : 'bg-[var(--bg-card)]'
+                }`}
               >
-                <span className="px-3 py-1 rounded-full bg-[var(--bg-subtle)] text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-                  {currentCard.partOfSpeech || `Nivel ${currentCard.masteryLevel ?? 2}/5`}
+                <span className="eyebrow-label">
+                  {flipped
+                    ? 'Reverso / Traducción'
+                    : `Frente / ${currentCard.partOfSpeech || `Nivel ${currentCard.masteryLevel ?? 2}/5`}`}
                 </span>
 
                 <p
                   dir={currentCard.isRtl ? 'rtl' : 'ltr'}
-                  className="font-reader text-4xl sm:text-5xl font-medium text-[var(--text-primary)] tracking-tight leading-tight"
+                  className="text-4xl sm:text-5xl font-extrabold text-[var(--text-primary)] tracking-tight leading-tight"
                 >
                   {currentCard.displayTerm}
                 </p>
 
                 <div className="flex items-center justify-center gap-2.5">
                   {currentCard.phonetic && (
-                    <span className="text-sm font-mono text-[var(--text-muted)]">
+                    <span className="text-sm font-mono text-[var(--text-secondary)]">
                       {currentCard.phonetic}
                     </span>
                   )}
@@ -486,7 +492,7 @@ export function ReviewClient({
                       speakTerm(currentCard.displayTerm, currentCard.languageCode);
                     }}
                     aria-label="Escuchar pronunciación"
-                    className="w-9 h-9 rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-text)] inline-flex items-center justify-center text-[var(--text-secondary)] transition-colors"
+                    className="w-9 h-9 rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft-bg)] hover:text-[var(--accent-text)] inline-flex items-center justify-center text-[var(--text-secondary)] transition-colors"
                   >
                     <Volume2 className="w-4 h-4" />
                   </button>
@@ -495,15 +501,15 @@ export function ReviewClient({
                 {currentCard.example && (
                   <p
                     dir={currentCard.isRtl ? 'rtl' : 'ltr'}
-                    className="font-reader text-base italic text-[var(--text-secondary)] pt-1 max-w-lg mx-auto leading-relaxed"
+                    className="text-sm sm:text-base text-[var(--text-secondary)] pt-1 max-w-lg mx-auto leading-relaxed"
                   >
-                    &ldquo;{currentCard.example}&rdquo;
+                    {currentCard.example}
                   </p>
                 )}
 
                 {flipped ? (
-                  <div className="w-full pt-7 mt-4 border-t border-[var(--border-default)] space-y-3 popover-enter">
-                    <p className="text-2xl sm:text-3xl font-bold text-[var(--accent-text)]">
+                  <div className="w-full pt-6 mt-3 border-t border-[var(--border-default)] space-y-3 popover-enter">
+                    <p className="text-3xl sm:text-4xl font-extrabold text-[var(--text-primary)]">
                       {currentCard.translation || 'Sin traducción registrada'}
                     </p>
                     {currentCard.explanation && (
@@ -512,62 +518,93 @@ export function ReviewClient({
                       </p>
                     )}
                     {currentCard.customNote && (
-                      <p className="text-xs text-[var(--text-secondary)] bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] inline-block px-3.5 py-2 rounded-xl">
+                      <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-card)] border border-[var(--border-default)] inline-block px-3.5 py-2 rounded-xl">
                         Nota: {currentCard.customNote}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <div className="pt-6">
-                    <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-muted)]">
-                      Toca la tarjeta o pulsa{' '}
-                      <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--text-primary)] font-mono text-[11px]">
-                        Espacio
-                      </kbd>{' '}
-                      para ver la respuesta
-                    </span>
+                  <div className="pt-4">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFlipped(true);
+                      }}
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
+                    >
+                      <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                      <span>Mostrar respuesta</span>
+                    </button>
                   </div>
                 )}
               </div>
 
+              {/* Figma v2 ¿Cómo te fue? Pastel Rating Panel */}
               {flipped && intervals && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleRate(1)}
-                    className="flex flex-col items-center gap-1 px-4 py-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--state-error-border)] hover:bg-[var(--state-error-bg)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--state-error-text)] transition-all disabled:opacity-50"
-                  >
-                    <span>1 · Otra vez</span>
-                    <span className="text-[11px] font-mono opacity-75">{intervals[1]}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleRate(2)}
-                    className="flex flex-col items-center gap-1 px-4 py-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-strong)] hover:bg-[var(--bg-card)] text-xs font-semibold text-[var(--text-primary)] transition-all disabled:opacity-50"
-                  >
-                    <span>2 · Difícil</span>
-                    <span className="text-[11px] font-mono opacity-75">{intervals[2]}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleRate(3)}
-                    className="flex flex-col items-center gap-1 px-4 py-3.5 rounded-2xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)] text-xs font-semibold text-[var(--accent-text)] transition-all disabled:opacity-50"
-                  >
-                    <span>3 · Bien</span>
-                    <span className="text-[11px] font-mono opacity-80">{intervals[3]}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleRate(4)}
-                    className="flex flex-col items-center gap-1 px-4 py-3.5 rounded-2xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white shadow-xs transition-all disabled:opacity-50"
-                  >
-                    <span>4 · Fácil</span>
-                    <span className="text-[11px] font-mono opacity-90">{intervals[4]}</span>
-                  </button>
+                <div className="surface-card p-5 sm:p-6 space-y-4 popover-enter">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[var(--text-primary)]">
+                      ¿Cómo te fue?
+                    </span>
+                    <span className="text-xs text-[var(--text-muted)]">
+                      Intervalos de esta tarjeta (teclas 1–4)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRate(1)}
+                      className="text-left px-4 py-3.5 rounded-xl bg-[var(--state-error-bg)] hover:brightness-95 dark:hover:brightness-110 transition-all disabled:opacity-50"
+                    >
+                      <span className="block text-sm font-bold text-[var(--text-primary)]">
+                        Otra vez
+                      </span>
+                      <span className="block text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                        {intervals[1]}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRate(2)}
+                      className="text-left px-4 py-3.5 rounded-xl bg-[var(--state-warning-bg)] hover:brightness-95 dark:hover:brightness-110 transition-all disabled:opacity-50"
+                    >
+                      <span className="block text-sm font-bold text-[var(--text-primary)]">
+                        Difícil
+                      </span>
+                      <span className="block text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                        {intervals[2]}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRate(3)}
+                      className="text-left px-4 py-3.5 rounded-xl bg-[var(--state-success-bg)] hover:brightness-95 dark:hover:brightness-110 transition-all disabled:opacity-50"
+                    >
+                      <span className="block text-sm font-bold text-[var(--text-primary)]">
+                        Bien
+                      </span>
+                      <span className="block text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                        {intervals[3]}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRate(4)}
+                      className="text-left px-4 py-3.5 rounded-xl bg-[#DFEEEB] dark:bg-teal-900/35 hover:brightness-95 dark:hover:brightness-110 transition-all disabled:opacity-50"
+                    >
+                      <span className="block text-sm font-bold text-[var(--text-primary)]">
+                        Fácil
+                      </span>
+                      <span className="block text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                        {intervals[4]}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
             </>

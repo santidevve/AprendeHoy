@@ -657,43 +657,52 @@ export function TextsLibraryClient({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5">
-        <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Lecturas
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Importa artículos web, sube .pdf / .txt / .srt o pega tu propio texto para leer con audio.
-          </p>
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="eyebrow-label">Lecturas / Biblioteca</span>
+          <span className="px-3 py-1 rounded-full bg-[var(--bg-card)] border border-[var(--border-default)] text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            {activeLanguage.name} / {activeLanguage.level}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => openModal('url')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold shadow-xs transition-colors"
-          >
-            <Link2 className="w-4 h-4" aria-hidden="true" />
-            <span>Importar URL</span>
-          </button>
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-5">
+          <div className="space-y-1">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)]">
+              Lecturas
+            </h1>
+            <p className="text-sm sm:text-base text-[var(--text-secondary)]">
+              Importa artículos web, sube .pdf / .txt / .srt o explora lecturas recomendadas a tu nivel.
+            </p>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => openModal('file')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
-          >
-            <FileUp className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
-            <span>Subir archivo</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openModal('url')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[#1F1B16] text-sm font-bold transition-colors"
+            >
+              <Link2 className="w-4 h-4" aria-hidden="true" />
+              <span>Importar URL</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => openModal('manual')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors"
-          >
-            <FileText className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
-            <span>Pegar texto</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => openModal('file')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-semibold transition-colors"
+            >
+              <FileUp className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
+              <span>Subir archivo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openModal('manual')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-sm font-semibold transition-colors"
+            >
+              <FileText className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
+              <span>Pegar texto</span>
+            </button>
+          </div>
         </div>
       </header>
 

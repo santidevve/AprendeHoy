@@ -5,9 +5,13 @@ import {
   buildAffectiveTasteProfile,
   classifyArticleTopics,
   evaluateReadingForLearner,
+  isLevelInRange,
+  normalizeReadingRange,
   type AffectiveTasteProfile,
   type RatedReadingSignal,
+  type ReadingLevelRange,
 } from "@/lib/krashen";
+import { CEFR_LEVELS } from "@/types/database";
 import { crawlRecommendedReadings } from "@/lib/readingCrawler";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -169,7 +173,8 @@ export async function listSuggestedReadings(
   userId: string,
   languageId: number,
   languageCode: string,
-  limit = 12
+  limit = 12,
+  readingRange?: ReadingLevelRange | null
 ): Promise<{
   suggestions: SuggestedReadingItem[];
   tasteSummary: AffectiveTasteSummary;
@@ -179,6 +184,9 @@ export async function listSuggestedReadings(
     getUserAffectiveTasteProfile(userId, languageId, languageCode),
   ]);
   const langMap = new Map(languages.map((l) => [l.id, l]));
+  const allowedLevels = readingRange
+    ? CEFR_LEVELS.filter((lvl) => isLevelInRange(lvl, readingRange))
+    : null;
 
   if (!isSupabaseConfigured()) {
     const store = getDemoStore();
@@ -187,7 +195,8 @@ export async function listSuggestedReadings(
         (r) =>
           r.user_id === userId &&
           r.language_id === languageId &&
-          r.status === "suggested"
+          r.status === "suggested" &&
+          (!readingRange || isLevelInRange(r.estimated_level, readingRange))
       )
       .sort((a, b) => b.overall_score - a.overall_score)
       .slice(0, limit);
@@ -199,12 +208,18 @@ export async function listSuggestedReadings(
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("suggested_readings")
     .select("*")
     .eq("user_id", userId)
     .eq("language_id", languageId)
-    .eq("status", "suggested")
+    .eq("status", "suggested");
+
+  if (allowedLevels && allowedLevels.length > 0) {
+    query = query.in("estimated_level", allowedLevels);
+  }
+
+  const { data, error } = await query
     .order("overall_score", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -226,13 +241,15 @@ export async function listSuggestedReadings(
 
 /**
  * Re-scores existing suggested readings when the learner likes/dislikes any text
- * or changes their level, so recommendations immediately reflect their affective profile.
+ * or changes their level / reading range, so recommendations immediately reflect
+ * their preferences.
  */
 export async function rescoreSuggestedReadings(
   userId: string,
   languageId: number,
   languageCode: string,
-  userLevel: CefrLevel
+  userLevel: CefrLevel,
+  preferredRange?: ReadingLevelRange | null
 ): Promise<void> {
   const [vocabMap, tasteProfile] = await Promise.all([
     getVocabularyMapForLanguage(userId, languageId),
@@ -259,6 +276,7 @@ export async function rescoreSuggestedReadings(
         userLevel,
         knownWords,
         tasteProfile,
+        preferredRange,
         sourceHint: { declaredLevel: row.estimated_level },
       });
       row.krashen_score = ev.krashenScore;
@@ -291,6 +309,7 @@ export async function rescoreSuggestedReadings(
         userLevel,
         knownWords,
         tasteProfile,
+        preferredRange,
         sourceHint: { declaredLevel: row.estimated_level },
       });
       await supabase
@@ -378,9 +397,16 @@ export async function crawlAndStoreSuggestedReadings(
     }
   }
 
+  const preferredRange = normalizeReadingRange(
+    activeLanguage.readingLevelMin,
+    activeLanguage.readingLevelMax
+  );
+
   const { candidates, crawledLive } = await crawlRecommendedReadings({
     languageCode: activeLanguage.code,
     userLevel: activeLanguage.level,
+    readingLevelMin: preferredRange?.min ?? null,
+    readingLevelMax: preferredRange?.max ?? null,
     knownWords,
     tasteProfile,
     existingUrls,
@@ -477,7 +503,9 @@ export async function crawlAndStoreSuggestedReadings(
   const listed = await listSuggestedReadings(
     userId,
     activeLanguage.languageId,
-    activeLanguage.code
+    activeLanguage.code,
+    12,
+    preferredRange
   );
   // Ensure language map used is consistent
   void langMap;
@@ -627,16 +655,24 @@ export async function rateOrDismissSuggestedReading(
     if (error || !data) return null;
   }
 
+  const preferredRange = normalizeReadingRange(
+    activeLanguage.readingLevelMin,
+    activeLanguage.readingLevelMax
+  );
+
   await rescoreSuggestedReadings(
     userId,
     activeLanguage.languageId,
     activeLanguage.code,
-    activeLanguage.level
+    activeLanguage.level,
+    preferredRange
   );
 
   return listSuggestedReadings(
     userId,
     activeLanguage.languageId,
-    activeLanguage.code
+    activeLanguage.code,
+    12,
+    preferredRange
   );
 }

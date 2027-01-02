@@ -24,6 +24,7 @@ import {
 import {
   normalizeTimeZone,
 } from "@/lib/studyDay";
+import { normalizeReadingRange } from "@/lib/krashen";
 import {
   buildActiveLanguageContext,
 } from "./shared";
@@ -229,6 +230,12 @@ export async function updateSettings(
       store.userLanguages.find((row) => row.is_active) ??
       store.userLanguages[0];
 
+    const hasReadingRangeUpdate =
+      input.readingLevelMin !== undefined || input.readingLevelMax !== undefined;
+    const normalizedRange = hasReadingRangeUpdate
+      ? normalizeReadingRange(input.readingLevelMin, input.readingLevelMax)
+      : undefined;
+
     if (targetLang) {
       for (const row of store.userLanguages) {
         row.is_active = false;
@@ -242,6 +249,8 @@ export async function updateSettings(
           user_id: userId,
           language_id: targetLang.id,
           level: input.level ?? activeRow.level,
+          reading_level_min: normalizedRange ? normalizedRange.min : null,
+          reading_level_max: normalizedRange ? normalizedRange.max : null,
           daily_goal_minutes:
             input.dailyGoalMinutes ?? activeRow.daily_goal_minutes,
           streak_days: 0,
@@ -259,6 +268,11 @@ export async function updateSettings(
 
     if (input.level !== undefined) {
       activeRow.level = input.level;
+      activeRow.updated_at = nowIso;
+    }
+    if (hasReadingRangeUpdate) {
+      activeRow.reading_level_min = normalizedRange ? normalizedRange.min : null;
+      activeRow.reading_level_max = normalizedRange ? normalizedRange.max : null;
       activeRow.updated_at = nowIso;
     }
     if (input.dailyGoalMinutes !== undefined) {
@@ -302,9 +316,16 @@ export async function updateSettings(
     }
   }
 
+  const hasReadingRangeUpdate =
+    input.readingLevelMin !== undefined || input.readingLevelMax !== undefined;
+  const normalizedRange = hasReadingRangeUpdate
+    ? normalizeReadingRange(input.readingLevelMin, input.readingLevelMax)
+    : undefined;
+
   const needsLanguageUpdate =
     input.targetLanguageCode !== undefined ||
     input.level !== undefined ||
+    hasReadingRangeUpdate ||
     input.dailyGoalMinutes !== undefined;
 
   if (needsLanguageUpdate) {
@@ -344,6 +365,12 @@ export async function updateSettings(
           .update({
             is_active: true,
             ...(input.level !== undefined ? { level: input.level } : {}),
+            ...(hasReadingRangeUpdate
+              ? {
+                  reading_level_min: normalizedRange ? normalizedRange.min : null,
+                  reading_level_max: normalizedRange ? normalizedRange.max : null,
+                }
+              : {}),
             ...(input.dailyGoalMinutes !== undefined
               ? { daily_goal_minutes: input.dailyGoalMinutes }
               : {}),
@@ -361,6 +388,8 @@ export async function updateSettings(
             user_id: userId,
             language_id: targetLang.id,
             level: input.level ?? current.activeLanguage.level,
+            reading_level_min: normalizedRange ? normalizedRange.min : null,
+            reading_level_max: normalizedRange ? normalizedRange.max : null,
             daily_goal_minutes:
               input.dailyGoalMinutes ?? current.activeLanguage.dailyGoalMinutes,
             streak_days: 0,
@@ -375,6 +404,10 @@ export async function updateSettings(
     } else {
       const langPatch: Partial<UserLanguageRow> = {};
       if (input.level !== undefined) langPatch.level = input.level;
+      if (hasReadingRangeUpdate) {
+        langPatch.reading_level_min = normalizedRange ? normalizedRange.min : null;
+        langPatch.reading_level_max = normalizedRange ? normalizedRange.max : null;
+      }
       if (input.dailyGoalMinutes !== undefined) {
         langPatch.daily_goal_minutes = input.dailyGoalMinutes;
       }

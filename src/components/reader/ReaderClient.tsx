@@ -1767,8 +1767,15 @@ export function ReaderClient({
         </div>
       )}
 
-      {/* Clean, Single-Row Editorial Reader Header */}
-      <header className="space-y-3">
+      {/* Clean Editorial Reader Header (Figma v2) */}
+      <header className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="eyebrow-label">Lecturas / Biblioteca / Lector</span>
+          <span className="px-3 py-1 rounded-full bg-[var(--bg-card)] border border-[var(--border-default)] text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            {text.languageName} / {text.level}
+          </span>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <Link
@@ -1782,7 +1789,7 @@ export function ReaderClient({
             <div className="min-w-0">
               <h1
                 dir={text.isRtl ? 'rtl' : 'ltr'}
-                className="font-reader text-xl sm:text-2xl font-medium text-[var(--text-primary)] truncate"
+                className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)] truncate"
               >
                 {text.title}
               </h1>

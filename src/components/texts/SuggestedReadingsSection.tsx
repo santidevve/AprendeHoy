@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   BookOpen,
@@ -10,12 +11,18 @@ import {
   Heart,
   Loader2,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
-import { getTopicLabel, TOPIC_CATALOG } from '@/lib/krashen';
+import {
+  formatReadingRangeLabel,
+  getTopicLabel,
+  normalizeReadingRange,
+  TOPIC_CATALOG,
+} from '@/lib/krashen';
 import type {
   AffectiveTasteSummary,
   SuggestedReadingItem,
@@ -70,6 +77,11 @@ export function SuggestedReadingsSection({
 }: SuggestedReadingsSectionProps) {
   const router = useRouter();
   const { activeLanguage } = useAppShell();
+  const preferredRange = normalizeReadingRange(
+    activeLanguage.readingLevelMin,
+    activeLanguage.readingLevelMax
+  );
+  const activeRangeLabel = formatReadingRangeLabel(preferredRange);
   const bootstrappedRef = useRef(suggestions.length > 0);
   const [crawling, setCrawling] = useState(suggestions.length === 0);
   const [selectedTopic, setSelectedTopic] = useState<string>('');
@@ -82,7 +94,6 @@ export function SuggestedReadingsSection({
   // Auto-bootstrap initial Krashen i+1 suggestions once if user has none yet
   useEffect(() => {
     if (bootstrappedRef.current || suggestions.length > 0) return;
-    bootstrappedRef.current = true;
     let cancelled = false;
     void fetch('/api/recommendations?bootstrap=1', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
@@ -93,7 +104,9 @@ export function SuggestedReadingsSection({
             tasteSummary?: AffectiveTasteSummary;
           } | null
         ) => {
-          if (!cancelled && data?.suggestions && data.tasteSummary) {
+          if (cancelled) return;
+          bootstrappedRef.current = true;
+          if (data?.suggestions && data.tasteSummary) {
             onSuggestionsChange(data.suggestions, data.tasteSummary);
           }
         }
@@ -102,7 +115,10 @@ export function SuggestedReadingsSection({
         // Silent fallback: user can trigger crawl manually
       })
       .finally(() => {
-        if (!cancelled) setCrawling(false);
+        if (!cancelled) {
+          bootstrappedRef.current = true;
+          setCrawling(false);
+        }
       });
 
     return () => {
@@ -134,10 +150,13 @@ export function SuggestedReadingsSection({
       }
       if (Array.isArray(data.suggestions) && data.tasteSummary) {
         onSuggestionsChange(data.suggestions, data.tasteSummary);
+        const targetLabel = preferredRange
+          ? activeRangeLabel
+          : `tu nivel ${activeLanguage.level} (i+1)`;
         setFeedbackMsg(
           data.newlyAddedCount > 0
-            ? `Se encontraron ${data.newlyAddedCount} lecturas calibradas a tu nivel ${activeLanguage.level} (i+1).`
-            : `Sugerencias actualizadas para tu nivel ${activeLanguage.level}.`
+            ? `Se encontraron ${data.newlyAddedCount} lecturas para ${targetLabel}.`
+            : `Sugerencias actualizadas para ${targetLabel}.`
         );
         if (seedUrl.trim()) {
           setSeedUrl('');
@@ -227,11 +246,28 @@ export function SuggestedReadingsSection({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] text-[11px] font-semibold text-[var(--accent-text)]">
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Lectura sugerida · Krashen i+1</span>
+              <span>
+                {preferredRange
+                  ? `Lectura sugerida · ${activeRangeLabel}`
+                  : 'Lectura sugerida · Krashen i+1'}
+              </span>
             </span>
-            <span className="text-xs font-medium text-[var(--text-muted)]">
-              Calibrado para {activeLanguage.name} · Nivel {activeLanguage.level}
+            <span
+              data-testid="active-reading-range-label"
+              className="text-xs font-medium text-[var(--text-muted)]"
+            >
+              {preferredRange
+                ? `${activeLanguage.name} · Filtro: ${activeRangeLabel}`
+                : `Calibrado para ${activeLanguage.name} · Nivel ${activeLanguage.level}`}
             </span>
+            <Link
+              href="/settings#nivel-lectura"
+              data-testid="adjust-reading-level-link"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
+            >
+              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+              <span>Ajustar nivel</span>
+            </Link>
           </div>
 
           <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--text-primary)]">

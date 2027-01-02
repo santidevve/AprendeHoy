@@ -65,6 +65,8 @@ export interface ActiveLanguageContext {
   isRtl: boolean;
   defaultTtsVoice: string;
   level: CefrLevel;
+  readingLevelMin: CefrLevel | null;
+  readingLevelMax: CefrLevel | null;
   dailyGoalMinutes: number;
   streakDays: number;
 }
@@ -224,6 +226,8 @@ export interface UpdateSettingsInput {
   nativeLanguageCode?: string;
   targetLanguageCode?: string;
   level?: CefrLevel;
+  readingLevelMin?: CefrLevel | null;
+  readingLevelMax?: CefrLevel | null;
   dailyGoalMinutes?: number;
   preferredTtsVoice?: string;
   theme?: ThemeMode;

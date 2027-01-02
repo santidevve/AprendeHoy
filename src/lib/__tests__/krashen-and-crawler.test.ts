@@ -4,6 +4,7 @@ import {
   classifyArticleTopics,
   estimateTextCefrLevel,
   evaluateReadingForLearner,
+  normalizeReadingRange,
 } from '@/lib/krashen';
 import {
   crawlAndStoreSuggestedReadings,
@@ -14,6 +15,7 @@ import {
   listTexts,
   rateOrDismissSuggestedReading,
   rescoreSuggestedReadings,
+  updateSettings,
   updateText,
 } from '@/lib/data/repository';
 
@@ -202,5 +204,70 @@ describe('Krashen i+1 & Affective Recommendation Engine', () => {
       ).toBe(false);
       expect(afterDislike!.tasteSummary.dislikedCount).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it('strictly respects user-configured reading level ranges (A1–A2, Solo B1, Solo B2, and Automatic)', async () => {
+    const user = await getCurrentUser();
+    expect(user).not.toBeNull();
+    const userId = user!.id;
+
+    // 1. Configure A1–A2 range in settings
+    const a1a2 = await updateSettings(userId, {
+      readingLevelMin: 'A1',
+      readingLevelMax: 'A2',
+    });
+    expect(a1a2.activeLanguage.readingLevelMin).toBe('A1');
+    expect(a1a2.activeLanguage.readingLevelMax).toBe('A2');
+
+    const crawledA1A2 = await crawlAndStoreSuggestedReadings(userId, {
+      maxResults: 4,
+    });
+    expect(crawledA1A2.suggestions.length).toBeGreaterThan(0);
+    for (const s of crawledA1A2.suggestions) {
+      expect(['A1', 'A2']).toContain(s.estimatedLevel);
+    }
+
+    // 2. Configure Solo B1 (B1–B1)
+    const soloB1 = await updateSettings(userId, {
+      readingLevelMin: 'B1',
+      readingLevelMax: 'B1',
+    });
+    expect(soloB1.activeLanguage.readingLevelMin).toBe('B1');
+    expect(soloB1.activeLanguage.readingLevelMax).toBe('B1');
+
+    const crawledB1 = await crawlAndStoreSuggestedReadings(userId, {
+      maxResults: 4,
+    });
+    expect(crawledB1.suggestions.length).toBeGreaterThan(0);
+    for (const s of crawledB1.suggestions) {
+      expect(s.estimatedLevel).toBe('B1');
+    }
+
+    // 3. Configure Solo B2 (B2–B2)
+    await updateSettings(userId, {
+      readingLevelMin: 'B2',
+      readingLevelMax: 'B2',
+    });
+    const crawledB2 = await crawlAndStoreSuggestedReadings(userId, {
+      maxResults: 4,
+    });
+    expect(crawledB2.suggestions.length).toBeGreaterThan(0);
+    for (const s of crawledB2.suggestions) {
+      expect(s.estimatedLevel).toBe('B2');
+    }
+
+    // 4. Reset to Automatic (Krashen i+1)
+    const auto = await updateSettings(userId, {
+      readingLevelMin: null,
+      readingLevelMax: null,
+    });
+    expect(auto.activeLanguage.readingLevelMin).toBeNull();
+    expect(auto.activeLanguage.readingLevelMax).toBeNull();
+    expect(
+      normalizeReadingRange(
+        auto.activeLanguage.readingLevelMin,
+        auto.activeLanguage.readingLevelMax
+      )
+    ).toBeNull();
   });
 });

@@ -47,6 +47,8 @@ export interface UserLanguageRow {
   user_id: string;
   language_id: number;
   level: CefrLevel;
+  reading_level_min?: CefrLevel | null;
+  reading_level_max?: CefrLevel | null;
   daily_goal_minutes: number;
   streak_days: number;
   is_active: boolean;

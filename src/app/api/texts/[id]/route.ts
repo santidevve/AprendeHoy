@@ -10,6 +10,7 @@ import {
   rescoreSuggestedReadings,
   updateText,
 } from '@/lib/data/repository';
+import { normalizeReadingRange } from '@/lib/krashen';
 import { CEFR_LEVELS } from '@/types/domain';
 
 const patchTextSchema = z.object({
@@ -65,16 +66,23 @@ export async function PATCH(
     // their suggested readings to adapt to their affective taste profile.
     if (payload.userRating !== undefined) {
       const { activeLanguage } = await getProfileAndActiveLanguage(auth.user.id);
+      const preferredRange = normalizeReadingRange(
+        activeLanguage.readingLevelMin,
+        activeLanguage.readingLevelMax
+      );
       await rescoreSuggestedReadings(
         auth.user.id,
         activeLanguage.languageId,
         activeLanguage.code,
-        activeLanguage.level
+        activeLanguage.level,
+        preferredRange
       );
       const { suggestions, tasteSummary } = await listSuggestedReadings(
         auth.user.id,
         activeLanguage.languageId,
-        activeLanguage.code
+        activeLanguage.code,
+        12,
+        preferredRange
       );
       return NextResponse.json({ text: updated, suggestions, tasteSummary });
     }

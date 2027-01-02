@@ -9,8 +9,11 @@ import {
   cefrToIndex,
   evaluateReadingForLearner,
   getTopicLabel,
+  isLevelInRange,
+  normalizeReadingRange,
   type AffectiveTasteProfile,
   type KrashenEvaluationResult,
+  type ReadingLevelRange,
 } from '@/lib/krashen';
 import { cleanEncyclopedicPlainText } from '@/lib/textCurator';
 import {
@@ -170,6 +173,20 @@ interface FallbackSeedArticle {
 const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
   en: [
     {
+      sourceUrl: 'https://simple.wikipedia.org/wiki/Morning',
+      sourceDomain: 'simple.wikipedia.org',
+      title: 'A Quiet Morning Walk in the Park',
+      declaredLevel: 'A1',
+      body: 'Every morning, Anna wakes up at seven. She opens the window and feels the cool air. She drinks a warm cup of tea and eats toast with fruit.\n\nAt eight, she walks to the small park near her home. The trees are green and the birds sing. Anna sits on a bench, reads a short story, and smiles before she goes to work.',
+    },
+    {
+      sourceUrl: 'https://simple.wikipedia.org/wiki/Honey_bee',
+      sourceDomain: 'simple.wikipedia.org',
+      title: 'How Honey Bees Make Sweet Honey',
+      declaredLevel: 'A1',
+      body: 'Honey bees are small insects that live in big groups. Each morning, worker bees fly out to find bright flowers. They drink sweet nectar from the plants and carry it back to their home.\n\nInside the hive, the bees work together and turn the nectar into honey. Bees also help flowers grow new fruit and seeds every spring.',
+    },
+    {
       sourceUrl: 'https://simple.wikipedia.org/wiki/Coffee_culture',
       sourceDomain: 'simple.wikipedia.org',
       title: 'How Coffee Houses Shaped Everyday Conversation',
@@ -177,11 +194,32 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
       body: 'For hundreds of years, coffee houses have been quiet meeting places for neighbors, students, and travelers. People do not visit them only for a warm drink. They come to read newspapers, share local news, and talk about music or books.\n\nIn many cities, each cafe has its own rhythm. Early in the morning, workers stop for a quick cup before catching the train. Later in the afternoon, friends sit near the window for an hour, practicing slow conversation and taking a short break from their daily routine.',
     },
     {
+      sourceUrl: 'https://simple.wikipedia.org/wiki/Solar_System',
+      sourceDomain: 'simple.wikipedia.org',
+      title: 'Our Solar System: Eight Planets Around the Sun',
+      declaredLevel: 'A2',
+      body: 'The Sun sits at the center of our Solar System and gives light and heat to Earth. Eight planets travel around the Sun in wide paths. Mercury, Venus, Earth, and Mars are small rocky planets close to the Sun.\n\nFarther away, Jupiter and Saturn are giant planets made mostly of gas. Scientists use space telescopes to study these distant worlds and learn how our planet formed billions of years ago.',
+    },
+    {
       sourceUrl: 'https://en.wikipedia.org/wiki/Bioluminescence',
       sourceDomain: 'en.wikipedia.org',
       title: 'Bioluminescence: Living Light in the Deep Ocean',
       declaredLevel: 'B1',
       body: 'Deep beneath the ocean surface, sunlight disappears completely, yet the water is far from dark. Thousands of marine species produce their own soft blue or green glow through a natural chemical reaction called bioluminescence.\n\nScientists have discovered that sea creatures use this living light for surprisingly practical reasons. Some small fish flash bright patterns to confuse predators, while others attract mates or illuminate nearby prey. On land, fireflies rely on a similar reaction during warm summer evenings, reminding us how creative evolution can be.',
+    },
+    {
+      sourceUrl: 'https://en.wikipedia.org/wiki/Kyoto',
+      sourceDomain: 'en.wikipedia.org',
+      title: 'Walking Through Kyoto: Wooden Streets and Seasonal Rhythm',
+      declaredLevel: 'B1',
+      body: 'Unlike faster metropolises built around skyscrapers, Kyoto invites travelers to slow down and notice small details. Narrow lanes lined with wooden townhouses lead toward quiet temples, moss gardens, and neighborhood bakeries that open at sunrise.\n\nEach season changes the character of the city. In spring, cherry blossoms frame the canals; in autumn, maple leaves turn the hillsides deep red. Walking along the river at dusk gives visitors a gentle window into centuries of Japanese craftsmanship and daily life.',
+    },
+    {
+      sourceUrl: 'https://en.wikipedia.org/wiki/Mediterranean_diet',
+      sourceDomain: 'en.wikipedia.org',
+      title: 'Why the Mediterranean Diet Remains a Model for Healthy Living',
+      declaredLevel: 'B1',
+      body: 'Across coastal towns in Greece, Italy, and Spain, everyday meals follow a simple pattern built around fresh vegetables, olive oil, beans, whole grains, and fish. Rather than counting strict calories, families focus on seasonal ingredients and unhurried meals shared around a table.\n\nNutrition researchers have followed thousands of adults for decades and noticed that this balanced way of eating supports heart health, steady energy, and long-term well-being.',
     },
     {
       sourceUrl: 'https://en.wikipedia.org/wiki/Sleep_and_memory',
@@ -198,18 +236,18 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
       body: 'Although its name highlights a single precious fabric, the ancient Silk Road was actually a vast network of overland and maritime routes linking East Asia with the Mediterranean world. Caravans carried spices, paper, glass, and astronomical instruments across deserts and mountain passes.\n\nJust as importantly, these journeys fostered remarkable cultural exchange. Merchants, translators, and scholars met in oasis cities where several languages were spoken side by side, spreading mathematical concepts, musical traditions, and botanical knowledge across civilizations.',
     },
     {
+      sourceUrl: 'https://en.wikipedia.org/wiki/Spaced_repetition',
+      sourceDomain: 'en.wikipedia.org',
+      title: 'Spaced Repetition and the Science of Remembering What You Read',
+      declaredLevel: 'B2',
+      body: 'Human memory naturally fades along a predictable forgetting curve, yet reviewing a word right before you forget it dramatically extends how long you retain it. Spaced repetition systems schedule each review at expanding intervals, turning brief daily practice into durable fluency.\n\nWhen combined with enjoyable reading in context, spaced repetition allows learners to recognize expressions effortlessly in real articles rather than memorizing isolated lists.',
+    },
+    {
       sourceUrl: 'https://en.wikipedia.org/wiki/Urban_forest',
       sourceDomain: 'en.wikipedia.org',
       title: 'How Urban Trees Cool Cities and Restore Attention',
       declaredLevel: 'C1',
       body: 'Modern metropolitan planners increasingly treat urban canopies not as mere decoration, but as essential public infrastructure. Mature trees mitigate the heat-island effect through shade and evapotranspiration, lowering street-level temperatures by several degrees during summer heatwaves.\n\nBeyond measurable climatic benefits, environmental psychologists observe that regular walks along tree-lined avenues replenish directed attention and reduce physiological markers of chronic stress. Designing neighborhoods that weave nature into everyday commutes transforms both ecological resilience and human well-being.',
-    },
-    {
-      sourceUrl: 'https://en.wikipedia.org/wiki/Kyoto',
-      sourceDomain: 'en.wikipedia.org',
-      title: 'Walking Through Kyoto: Wooden Streets and Seasonal Rhythm',
-      declaredLevel: 'B1',
-      body: 'Unlike faster metropolises built around skyscrapers, Kyoto invites travelers to slow down and notice small details. Narrow lanes lined with wooden townhouses lead toward quiet temples, moss gardens, and neighborhood bakeries that open at sunrise.\n\nEach season changes the character of the city. In spring, cherry blossoms frame the canals; in autumn, maple leaves turn the hillsides deep red. Walking along the river at dusk gives visitors a gentle window into centuries of Japanese craftsmanship and daily life.',
     },
   ],
   fr: [
@@ -305,11 +343,22 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
   ],
 };
 
-function getWikiSubdomain(languageCode: string, userLevel: CefrLevel): string {
+function getWikiSubdomain(
+  languageCode: string,
+  userLevel: CefrLevel,
+  preferredRange?: ReadingLevelRange | null
+): string {
   const code = languageCode.toLowerCase();
-  // Use Simple English Wikipedia for A1/A2 English learners (classic Krashen i+1!)
-  if (code === 'en' && (userLevel === 'A1' || userLevel === 'A2')) {
-    return 'simple';
+  if (code === 'en') {
+    if (preferredRange) {
+      // Simple English Wikipedia yields authentic A1–B1 prose much more reliably
+      if (cefrToIndex(preferredRange.max) <= cefrToIndex('B1')) {
+        return 'simple';
+      }
+    } else if (userLevel === 'A1' || userLevel === 'A2') {
+      // Automatic Krashen i+1 for A1/A2 learners
+      return 'simple';
+    }
   }
   const supported = new Set(['en', 'fr', 'de', 'it', 'pt', 'ja', 'ar', 'es']);
   return supported.has(code) ? code : 'en';
@@ -487,6 +536,8 @@ export async function discoverUrlsFromSeedPage(seedUrl: string, maxLinks = 5): P
 export interface CrawlReadingsInput {
   languageCode: string;
   userLevel: CefrLevel;
+  readingLevelMin?: CefrLevel | null;
+  readingLevelMax?: CefrLevel | null;
   knownWords: Map<string, VocabStatus>;
   tasteProfile: AffectiveTasteProfile;
   existingUrls: Set<string>;
@@ -498,13 +549,18 @@ export interface CrawlReadingsInput {
 /**
  * Crawls real candidate URLs for the learner's target language, evaluates each
  * article using Stephen Krashen's i+1 hypothesis + Affective Taste Profile,
- * and returns the best ranked suggestions.
+ * and returns the best ranked suggestions (strictly filtered when a manual
+ * CEFR level range is configured).
  */
 export async function crawlRecommendedReadings(
   input: CrawlReadingsInput
 ): Promise<{ candidates: CrawledReadingCandidate[]; crawledLive: boolean }> {
   const maxResults = Math.min(10, Math.max(2, input.maxResults ?? 6));
   const lang = input.languageCode.toLowerCase();
+  const preferredRange = normalizeReadingRange(
+    input.readingLevelMin,
+    input.readingLevelMax
+  );
   const seenUrls = new Set<string>(
     Array.from(input.existingUrls).map((u) => u.trim().toLowerCase())
   );
@@ -552,7 +608,7 @@ export async function crawlRecommendedReadings(
 
   // 2. Live Wikipedia/Simple Wikipedia discovery guided by the learner's liked topics!
   if (rawArticles.length < maxResults) {
-    const subdomain = getWikiSubdomain(lang, input.userLevel);
+    const subdomain = getWikiSubdomain(lang, input.userLevel, preferredRange);
 
     // Prioritize explicitly chosen topic, then top liked topics, then diverse topics
     const orderedSeeds = [...WIKI_TOPIC_SEEDS].sort((a, b) => {
@@ -607,25 +663,7 @@ export async function crawlRecommendedReadings(
     }
   }
 
-  // 3. Resilient fallback pool (if network is offline or returns fewer than needed)
-  if (rawArticles.length < 3) {
-    const fallbackPool = FALLBACK_SEEDS[lang] ?? FALLBACK_SEEDS.en;
-    for (const seed of fallbackPool) {
-      const key = seed.sourceUrl.toLowerCase();
-      if (seenUrls.has(key)) continue;
-      seenUrls.add(key);
-      rawArticles.push({
-        sourceUrl: seed.sourceUrl,
-        sourceDomain: seed.sourceDomain,
-        title: seed.title,
-        body: seed.body,
-        declaredLevel: seed.declaredLevel,
-      });
-    }
-  }
-
-  // 4. Score every candidate with Krashen i+1 + Affective Affinity
-  const evaluated: CrawledReadingCandidate[] = rawArticles.map((art) => {
+  const scoreArticle = (art: (typeof rawArticles)[number]): CrawledReadingCandidate => {
     const evaluation = evaluateReadingForLearner({
       title: art.title,
       body: art.body,
@@ -633,6 +671,7 @@ export async function crawlRecommendedReadings(
       userLevel: input.userLevel,
       knownWords: input.knownWords,
       tasteProfile: input.tasteProfile,
+      preferredRange,
       sourceHint: {
         isSimpleWiki: art.isSimpleWiki,
         declaredLevel: art.declaredLevel ?? null,
@@ -664,16 +703,55 @@ export async function crawlRecommendedReadings(
         reasonEs,
       },
     };
-  });
+  };
 
-  // Filter out extreme level mismatches (too_hard / too_easy) unless we have very few candidates
-  const userIdx = cefrToIndex(input.userLevel);
-  const comprehensible = evaluated.filter((c) => {
-    const delta = cefrToIndex(c.evaluation.estimatedLevel) - userIdx;
-    return delta >= -1 && delta <= 2;
-  });
+  // 3. Score live candidates first
+  const evaluated: CrawledReadingCandidate[] = rawArticles.map(scoreArticle);
 
-  const pool = comprehensible.length >= 2 ? comprehensible : evaluated;
+  // 4. Resilient fallback pool: supplement if offline OR if strict range has < 3 live matches
+  const inRangeLiveCount = preferredRange
+    ? evaluated.filter((c) =>
+        isLevelInRange(c.evaluation.estimatedLevel, preferredRange)
+      ).length
+    : evaluated.length;
+
+  if (inRangeLiveCount < 3) {
+    const fallbackPool = FALLBACK_SEEDS[lang] ?? FALLBACK_SEEDS.en;
+    for (const seed of fallbackPool) {
+      if (preferredRange && !isLevelInRange(seed.declaredLevel, preferredRange)) {
+        continue;
+      }
+      const key = seed.sourceUrl.toLowerCase();
+      if (seenUrls.has(key)) continue;
+      seenUrls.add(key);
+      evaluated.push(
+        scoreArticle({
+          sourceUrl: seed.sourceUrl,
+          sourceDomain: seed.sourceDomain,
+          title: seed.title,
+          body: seed.body,
+          declaredLevel: seed.declaredLevel,
+        })
+      );
+    }
+  }
+
+  // 5. Filter by strict user-chosen range OR automatic Krashen comprehensible window
+  let pool: CrawledReadingCandidate[];
+  if (preferredRange) {
+    const strictlyInRange = evaluated.filter((c) =>
+      isLevelInRange(c.evaluation.estimatedLevel, preferredRange)
+    );
+    pool = strictlyInRange.length > 0 ? strictlyInRange : evaluated;
+  } else {
+    const userIdx = cefrToIndex(input.userLevel);
+    const comprehensible = evaluated.filter((c) => {
+      const delta = cefrToIndex(c.evaluation.estimatedLevel) - userIdx;
+      return delta >= -1 && delta <= 2;
+    });
+    pool = comprehensible.length >= 2 ? comprehensible : evaluated;
+  }
+
   pool.sort(
     (a, b) =>
       b.evaluation.overallScore - a.evaluation.overallScore ||

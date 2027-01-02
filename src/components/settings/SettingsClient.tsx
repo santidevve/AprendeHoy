@@ -7,6 +7,7 @@ import {
   Loader2,
   Moon,
   Smartphone,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { useAppShell } from '@/components/AppShellContext';
@@ -17,12 +18,27 @@ import {
   getDefaultVoiceForLanguage,
   getVoicesForLanguage,
 } from '@/lib/edgeVoices';
+import { cefrToIndex } from '@/lib/krashen';
 import type { LanguageRow, ProfileRow } from '@/types/database';
 import {
   CEFR_LEVELS,
   type ActiveLanguageContext,
   type CefrLevel,
 } from '@/types/domain';
+
+const READING_LEVEL_PRESETS: Array<{
+  id: string;
+  label: string;
+  min: CefrLevel | null;
+  max: CefrLevel | null;
+}> = [
+  { id: 'auto', label: 'Automático (i+1)', min: null, max: null },
+  { id: 'a1-a2', label: 'A1 – A2', min: 'A1', max: 'A2' },
+  { id: 'b1', label: 'Solo B1', min: 'B1', max: 'B1' },
+  { id: 'b2', label: 'Solo B2', min: 'B2', max: 'B2' },
+  { id: 'b1-b2', label: 'B1 – B2', min: 'B1', max: 'B2' },
+  { id: 'c1-c2', label: 'C1 – C2', min: 'C1', max: 'C2' },
+];
 
 interface SettingsClientProps {
   initialProfile: ProfileRow;
@@ -81,6 +97,12 @@ export function SettingsClient({
     initialActiveLanguage.code
   );
   const [level, setLevel] = useState<CefrLevel>(initialActiveLanguage.level);
+  const [readingLevelMin, setReadingLevelMin] = useState<CefrLevel | null>(
+    initialActiveLanguage.readingLevelMin ?? null
+  );
+  const [readingLevelMax, setReadingLevelMax] = useState<CefrLevel | null>(
+    initialActiveLanguage.readingLevelMax ?? null
+  );
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState(
     initialActiveLanguage.dailyGoalMinutes
   );
@@ -110,6 +132,20 @@ export function SettingsClient({
     }
   };
 
+  const handleMinLevelChange = (nextMin: CefrLevel) => {
+    setReadingLevelMin(nextMin);
+    if (!readingLevelMax || cefrToIndex(nextMin) > cefrToIndex(readingLevelMax)) {
+      setReadingLevelMax(nextMin);
+    }
+  };
+
+  const handleMaxLevelChange = (nextMax: CefrLevel) => {
+    setReadingLevelMax(nextMax);
+    if (!readingLevelMin || cefrToIndex(nextMax) < cefrToIndex(readingLevelMin)) {
+      setReadingLevelMin(nextMax);
+    }
+  };
+
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
@@ -124,6 +160,8 @@ export function SettingsClient({
           nativeLanguageCode,
           targetLanguageCode,
           level,
+          readingLevelMin,
+          readingLevelMax,
           dailyGoalMinutes: Number(dailyGoalMinutes),
           preferredTtsVoice,
           theme,
@@ -138,6 +176,8 @@ export function SettingsClient({
       if (data.activeLanguage) {
         setActiveLanguage(data.activeLanguage);
         setStreakDays(data.activeLanguage.streakDays);
+        setReadingLevelMin(data.activeLanguage.readingLevelMin ?? null);
+        setReadingLevelMax(data.activeLanguage.readingLevelMax ?? null);
       }
       if (typeof data.dueCount === 'number') {
         setDueCount(data.dueCount);
@@ -161,14 +201,22 @@ export function SettingsClient({
   };
 
   return (
-    <div className="space-y-8 max-w-2xl">
-      <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-          Configuración
-        </h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          Idiomas, meta diaria, voz neuronal MS Edge TTS, apariencia y exportación de tarjetas.
-        </p>
+    <div className="space-y-8 max-w-4xl">
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="eyebrow-label">Cuenta / Configuración</span>
+          <span className="px-3 py-1 rounded-full bg-[var(--bg-card)] border border-[var(--border-default)] text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            {initialActiveLanguage.name} / {level}
+          </span>
+        </div>
+        <div className="space-y-1">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)]">
+            Perfil y preferencias
+          </h1>
+          <p className="text-sm sm:text-base text-[var(--text-secondary)]">
+            Personaliza tu aprendizaje, tu experiencia de lectura y tus datos.
+          </p>
+        </div>
       </header>
 
       {/* Main Language & TTS Form */}
@@ -254,6 +302,119 @@ export function SettingsClient({
           </div>
         </div>
 
+        {/* Reading Recommendation Level Range Selector */}
+        <div
+          id="nivel-lectura"
+          data-testid="reading-level-settings"
+          className="p-4 sm:p-5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] space-y-4"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              <span>Nivel de lecturas recomendadas</span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              Elige si prefieres calibración automática Krashen <strong>i+1</strong> o limitar las sugerencias a un nivel o rango exacto (por ejemplo, <strong>A1–A2</strong>, <strong>Solo B1</strong> o <strong>Solo B2</strong>).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {READING_LEVEL_PRESETS.map((preset) => {
+              const isActive =
+                readingLevelMin === preset.min && readingLevelMax === preset.max;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`reading-preset-${preset.id}`}
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setReadingLevelMin(preset.min);
+                    setReadingLevelMax(preset.max);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white shadow-2xs'
+                      : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label
+                htmlFor="reading-level-min"
+                className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
+              >
+                Nivel mínimo (Desde)
+              </label>
+              <select
+                id="reading-level-min"
+                data-testid="reading-level-min-select"
+                value={readingLevelMin ?? 'AUTO'}
+                onChange={(e) => {
+                  if (e.target.value === 'AUTO') {
+                    setReadingLevelMin(null);
+                    setReadingLevelMax(null);
+                  } else {
+                    handleMinLevelChange(e.target.value as CefrLevel);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-xs sm:text-sm text-[var(--text-primary)]"
+              >
+                <option value="AUTO">Automático (Krashen i+1)</option>
+                {CEFR_LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="reading-level-max"
+                className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
+              >
+                Nivel máximo (Hasta)
+              </label>
+              <select
+                id="reading-level-max"
+                data-testid="reading-level-max-select"
+                value={readingLevelMax ?? 'AUTO'}
+                onChange={(e) => {
+                  if (e.target.value === 'AUTO') {
+                    setReadingLevelMin(null);
+                    setReadingLevelMax(null);
+                  } else {
+                    handleMaxLevelChange(e.target.value as CefrLevel);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)] text-xs sm:text-sm text-[var(--text-primary)]"
+              >
+                <option value="AUTO">Automático (Krashen i+1)</option>
+                {CEFR_LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[var(--accent-text)] font-medium">
+            {readingLevelMin && readingLevelMax
+              ? readingLevelMin === readingLevelMax
+                ? `Filtro activo: recibirás únicamente lecturas sugeridas de nivel ${readingLevelMin}.`
+                : `Filtro activo: recibirás únicamente lecturas sugeridas entre ${readingLevelMin} y ${readingLevelMax}.`
+              : `Modo automático activo: el sistema buscará lecturas calibradas justo por encima de tu nivel ${level} (Krashen i+1).`}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
@@ -309,16 +470,20 @@ export function SettingsClient({
 
         <div className="pt-2 flex items-center justify-between gap-3">
           <div>
-            {savedNotice && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--state-success-text)]">
+            {savedNotice ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--state-success-text)]">
                 <Check className="w-4 h-4" /> Cambios guardados
+              </span>
+            ) : (
+              <span className="text-xs text-[var(--text-muted)]">
+                Los cambios se aplican a este perfil.
               </span>
             )}
           </div>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-white text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-[#1F1B16] text-sm font-bold transition-colors"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>Guardar configuración</span>
@@ -327,22 +492,22 @@ export function SettingsClient({
       </form>
 
       {/* Theme Card */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-xl p-6 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="surface-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">
             Apariencia
           </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Paleta naranja y gris en modo claro o carbón oscuro para lectura nocturna
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Crema y naranja en modo claro o carbón cálido (#201B17) para lectura nocturna
           </p>
         </div>
-        <div className="inline-flex items-center p-1 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-default)] self-start">
+        <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] self-start">
           <button
             type="button"
             onClick={() => setTheme('light')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
               theme === 'light'
-                ? 'bg-[#F97316] text-white'
+                ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -352,9 +517,9 @@ export function SettingsClient({
           <button
             type="button"
             onClick={() => setTheme('dark')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
               theme === 'dark'
-                ? 'bg-[#F97316] text-white'
+                ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >

@@ -174,6 +174,8 @@ export function buildActiveLanguageContext(
     isRtl: language.is_rtl,
     defaultTtsVoice: language.default_tts_voice,
     level: userLang.level,
+    readingLevelMin: userLang.reading_level_min ?? null,
+    readingLevelMax: userLang.reading_level_max ?? null,
     dailyGoalMinutes: userLang.daily_goal_minutes,
     streakDays: userLang.streak_days,
   };

@@ -29,32 +29,17 @@ export function VocaversoBrandMark({
 }) {
   const boxClass =
     size === 'lg'
-      ? 'w-11 h-11 rounded-2xl'
+      ? 'w-11 h-11 rounded-2xl text-lg'
       : size === 'sm'
-        ? 'w-7 h-7 rounded-lg'
-        : 'w-9 h-9 rounded-xl';
-  const iconClass =
-    size === 'lg' ? 'w-6 h-6' : size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
+        ? 'w-7 h-7 rounded-lg text-xs'
+        : 'w-9 h-9 rounded-xl text-base';
 
   return (
     <span
-      className={`${boxClass} bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0 shadow-xs`}
+      className={`${boxClass} bg-[var(--accent-primary)] text-[#1F1B16] font-extrabold tracking-tight flex items-center justify-center shrink-0`}
       aria-hidden="true"
     >
-      <svg
-        className={iconClass}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-        <path d="M9 10v2" />
-        <path d="M12 8v6" />
-        <path d="M15 10v2" />
-      </svg>
+      V
     </span>
   );
 }
@@ -82,20 +67,20 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
 
   const navLinkClass = (active: boolean) =>
     [
-      'group relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all',
+      'group relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition-colors',
       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40',
       active
-        ? 'bg-[var(--bg-card)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-card)] border border-[var(--border-default)]'
-        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] font-medium border border-transparent',
+        ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] font-semibold'
+        : 'text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]/70 font-medium',
     ].join(' ');
 
   const utilityLinkClass = (active: boolean) =>
     [
-      'w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] transition-colors',
+      'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition-colors',
       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40',
       active
-        ? 'bg-[var(--bg-card)] text-[var(--accent-text)] font-semibold border border-[var(--border-default)]'
-        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] font-medium border border-transparent',
+        ? 'bg-[var(--accent-soft-bg)] text-[var(--accent-text)] font-semibold'
+        : 'text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]/70 font-medium',
     ].join(' ');
 
   const handleSignOut = async () => {
@@ -125,24 +110,19 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
 
   return (
     <div className="flex flex-col justify-between h-full">
-      {/* Top Brand + Language Pill + Primary Nav */}
+      {/* Top Brand + Active Language Card + Primary Nav */}
       <div>
-        <div className="px-5 pt-6 pb-5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="px-4 pt-6 pb-5">
+          <div className="flex items-center justify-between gap-2 px-1">
             <Link
               href="/dashboard"
               onClick={onNavigate}
-              className="flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+              className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
             >
               <VocaversoBrandMark size="md" />
-              <div className="leading-tight">
-                <span className="block font-bold text-[15px] tracking-tight text-[var(--text-primary)]">
-                  Vocaverso
-                </span>
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  Estudio de idiomas
-                </span>
-              </div>
+              <span className="font-bold text-[19px] tracking-tight text-[var(--text-primary)]">
+                vocaverso
+              </span>
             </Link>
 
             {onCloseMobile && (
@@ -150,7 +130,7 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Cerrar menú"
-                className="p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+                className="p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-canvas)]/70 hover:text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -161,120 +141,118 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
             href="/settings"
             onClick={onNavigate}
             title="Cambiar idioma objetivo o nivel"
-            className="mt-5 w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-default)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
+            className="mt-5 block w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)] hover:border-[var(--border-strong)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/40"
           >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <span
-                className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0"
-                aria-hidden="true"
-              />
-              <span className="truncate">{activeLanguage.name}</span>
+            <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              Idioma activo
             </span>
-            <span className="px-1.5 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] shrink-0">
-              {activeLanguage.level}
+            <span className="mt-0.5 block text-[13.5px] font-bold text-[var(--text-primary)] truncate">
+              {activeLanguage.name} · {activeLanguage.level}
             </span>
           </Link>
         </div>
 
-        <nav aria-label="Navegación principal" className="px-3.5 flex flex-col gap-1">
-          <Link
-            href="/dashboard"
-            onClick={onNavigate}
-            aria-current={isDashboard ? 'page' : undefined}
-            className={navLinkClass(isDashboard)}
-          >
-            <Home
-              className={`w-[17px] h-[17px] shrink-0 ${
-                isDashboard ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'
-              }`}
-              aria-hidden="true"
-            />
-            <span>Inicio</span>
-          </Link>
-
-          <Link
-            href="/texts"
-            onClick={onNavigate}
-            aria-current={isTexts ? 'page' : undefined}
-            className={navLinkClass(isTexts)}
-          >
-            <BookOpen
-              className={`w-[17px] h-[17px] shrink-0 ${
-                isTexts ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'
-              }`}
-              aria-hidden="true"
-            />
-            <span>Lecturas</span>
-          </Link>
-
-          <Link
-            href="/review"
-            onClick={onNavigate}
-            aria-current={isReview ? 'page' : undefined}
-            className={`${navLinkClass(isReview)} justify-between`}
-          >
-            <span className="flex items-center gap-3">
-              <Layers
+        <div className="px-4">
+          <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+            Aprender
+          </p>
+          <nav aria-label="Navegación principal" className="flex flex-col gap-1">
+            <Link
+              href="/dashboard"
+              onClick={onNavigate}
+              aria-current={isDashboard ? 'page' : undefined}
+              className={navLinkClass(isDashboard)}
+            >
+              <Home
                 className={`w-[17px] h-[17px] shrink-0 ${
-                  isReview ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'
+                  isDashboard ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
                 }`}
                 aria-hidden="true"
               />
-              <span>Tarjetas SRS</span>
-            </span>
-            <span
-              data-testid="sidebar-srs-badge"
-              aria-label={`${dueCount} tarjetas pendientes`}
-              className={
-                dueCount > 0
-                  ? 'px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-[var(--accent-soft-surface)] text-[var(--accent-text)]'
-                  : 'px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-              }
-            >
-              {dueCount}
-            </span>
-          </Link>
+              <span>Inicio</span>
+            </Link>
 
-          <Link
-            href="/teacher"
-            onClick={onNavigate}
-            aria-current={isTeacher ? 'page' : undefined}
-            className={navLinkClass(isTeacher)}
-          >
-            <Mic
-              className={`w-[17px] h-[17px] shrink-0 ${
-                isTeacher ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'
-              }`}
-              aria-hidden="true"
-            />
-            <span>Teacher</span>
-          </Link>
-        </nav>
+            <Link
+              href="/texts"
+              onClick={onNavigate}
+              aria-current={isTexts ? 'page' : undefined}
+              className={navLinkClass(isTexts)}
+            >
+              <BookOpen
+                className={`w-[17px] h-[17px] shrink-0 ${
+                  isTexts ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Lecturas</span>
+            </Link>
+
+            <Link
+              href="/review"
+              onClick={onNavigate}
+              aria-current={isReview ? 'page' : undefined}
+              className={`${navLinkClass(isReview)} justify-between`}
+            >
+              <span className="flex items-center gap-3">
+                <Layers
+                  className={`w-[17px] h-[17px] shrink-0 ${
+                    isReview ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Tarjetas SRS</span>
+              </span>
+              <span
+                data-testid="sidebar-srs-badge"
+                aria-label={`${dueCount} tarjetas pendientes`}
+                className={
+                  dueCount > 0
+                    ? 'px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-[var(--accent-soft-surface)] text-[var(--text-primary)]'
+                    : 'px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                }
+              >
+                {dueCount}
+              </span>
+            </Link>
+
+            <Link
+              href="/teacher"
+              onClick={onNavigate}
+              aria-current={isTeacher ? 'page' : undefined}
+              className={navLinkClass(isTeacher)}
+            >
+              <Mic
+                className={`w-[17px] h-[17px] shrink-0 ${
+                  isTeacher ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Teacher IA</span>
+            </Link>
+          </nav>
+
+          {/* Daily Streak Pill (Figma v2 placement right under nav) */}
+          <div className="mt-5 flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-default)]">
+            <Flame className="w-4 h-4 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+            <span
+              data-testid="sidebar-streak"
+              className="text-xs font-bold text-[var(--accent-text)] tabular-nums"
+            >
+              Racha: {streakLabel}
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Bottom Utility Block */}
-      <div className="px-3.5 py-4 border-t border-[var(--border-default)] space-y-1">
-        {/* Daily Streak Pill */}
-        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--accent-soft-bg)] border border-[var(--accent-soft-border)] mb-2.5">
-          <span className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
-            <Flame className="w-4 h-4 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
-            <span>Racha diaria</span>
-          </span>
-          <span
-            data-testid="sidebar-streak"
-            className="text-xs font-bold text-[var(--accent-text)] tabular-nums"
-          >
-            {streakLabel}
-          </span>
-        </div>
-
+      <div className="px-4 py-4 space-y-1">
         <Link
           href="/tutoriales"
           onClick={onNavigate}
           aria-current={isTutorials ? 'page' : undefined}
           className={utilityLinkClass(isTutorials)}
         >
-          <BookMarked className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <BookMarked className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           <span>Tutoriales</span>
         </Link>
 
@@ -284,7 +262,7 @@ function SidebarContent({ onNavigate, onCloseMobile }: SidebarContentProps) {
           aria-current={isSettings ? 'page' : undefined}
           className={utilityLinkClass(isSettings)}
         >
-          <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Settings className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           <span>Configuración</span>
         </Link>
 

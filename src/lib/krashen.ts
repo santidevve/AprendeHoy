@@ -170,6 +170,41 @@ export function indexToCefr(index: number): CefrLevel {
   return CEFR_LEVELS[clamped];
 }
 
+export interface ReadingLevelRange {
+  min: CefrLevel;
+  max: CefrLevel;
+}
+
+export function normalizeReadingRange(
+  min?: CefrLevel | null,
+  max?: CefrLevel | null
+): ReadingLevelRange | null {
+  if (!min && !max) return null;
+  const resolvedMin = min ?? max!;
+  const resolvedMax = max ?? min!;
+  if (cefrToIndex(resolvedMin) <= cefrToIndex(resolvedMax)) {
+    return { min: resolvedMin, max: resolvedMax };
+  }
+  return { min: resolvedMax, max: resolvedMin };
+}
+
+export function isLevelInRange(
+  level: CefrLevel,
+  range: ReadingLevelRange | null | undefined
+): boolean {
+  if (!range) return true;
+  const idx = cefrToIndex(level);
+  return idx >= cefrToIndex(range.min) && idx <= cefrToIndex(range.max);
+}
+
+export function formatReadingRangeLabel(
+  range: ReadingLevelRange | null | undefined
+): string {
+  if (!range) return 'Automático (i+1)';
+  if (range.min === range.max) return `Solo ${range.min}`;
+  return `${range.min}–${range.max}`;
+}
+
 /**
  * Deterministic multilingual topic classifier (zero LLM cost).
  * Returns 1 to 3 topic IDs ranked by match strength, plus top topical keywords.
@@ -398,6 +433,7 @@ export function evaluateReadingForLearner(input: {
   knownWords: Map<string, VocabStatus>;
   tasteProfile: AffectiveTasteProfile;
   sourceHint?: { isSimpleWiki?: boolean; declaredLevel?: CefrLevel | null };
+  preferredRange?: ReadingLevelRange | null;
 }): KrashenEvaluationResult {
   const { level: estimatedLevel, wordCount, uniqueWords } = estimateTextCefrLevel(
     input.body,
@@ -425,18 +461,31 @@ export function evaluateReadingForLearner(input: {
   const knownWordRatio =
     uniqueWords.length > 0 ? knownOrLearningCount / uniqueWords.length : 0;
 
-  // 2. CEFR delta: ideal i+1 is right at userLevel or +1 step above
+  // 2. CEFR fit: either explicit user-chosen reading range OR automatic Krashen i+1
   const userIdx = cefrToIndex(input.userLevel);
   const textIdx = cefrToIndex(estimatedLevel);
   const delta = textIdx - userIdx;
+  const range = input.preferredRange ?? null;
 
   let cefrFitScore: number;
-  if (delta === 1) cefrFitScore = 98; // Classic i+1 sweet spot!
-  else if (delta === 0) cefrFitScore = 86; // Comfortable i (slightly challenging with new vocab)
-  else if (delta === -1) cefrFitScore = 62; // Slightly below level
-  else if (delta === 2) cefrFitScore = 54; // Noticeable stretch (i+2)
-  else if (delta < -1) cefrFitScore = 30; // Too easy
-  else cefrFitScore = 24; // Too hard (i+3+)
+  if (range) {
+    const minIdx = cefrToIndex(range.min);
+    const maxIdx = cefrToIndex(range.max);
+    if (textIdx >= minIdx && textIdx <= maxIdx) {
+      // Exact match inside the learner's chosen range; slight bonus for upper edge (i+1 within range)
+      cefrFitScore = textIdx === maxIdx ? 98 : 94;
+    } else {
+      const dist = textIdx < minIdx ? minIdx - textIdx : textIdx - maxIdx;
+      cefrFitScore = dist === 1 ? 28 : 16;
+    }
+  } else {
+    if (delta === 1) cefrFitScore = 98; // Classic i+1 sweet spot!
+    else if (delta === 0) cefrFitScore = 86; // Comfortable i (slightly challenging with new vocab)
+    else if (delta === -1) cefrFitScore = 62; // Slightly below level
+    else if (delta === 2) cefrFitScore = 54; // Noticeable stretch (i+2)
+    else if (delta < -1) cefrFitScore = 30; // Too easy
+    else cefrFitScore = 24; // Too hard (i+3+)
+  }
 
   // When learner has enough saved vocabulary (>= 30 known words), blend real lexical coverage!
   // Ideal Krashen comprehensible input has ~78%–94% known vocabulary (6%–22% new words).
@@ -471,7 +520,17 @@ export function evaluateReadingForLearner(input: {
   );
 
   let krashenBand: KrashenBand;
-  if (delta === 1 || (delta === 0 && krashenScore >= 82)) {
+  if (range) {
+    const minIdx = cefrToIndex(range.min);
+    const maxIdx = cefrToIndex(range.max);
+    if (textIdx >= minIdx && textIdx <= maxIdx) {
+      krashenBand = 'ideal_i_plus_1';
+    } else if (textIdx < minIdx) {
+      krashenBand = 'too_easy';
+    } else {
+      krashenBand = 'too_hard';
+    }
+  } else if (delta === 1 || (delta === 0 && krashenScore >= 82)) {
     krashenBand = 'ideal_i_plus_1';
   } else if (delta <= 0 && delta >= -1) {
     krashenBand = 'comfort';
@@ -518,14 +577,27 @@ export function evaluateReadingForLearner(input: {
   );
 
   // 5. Clear, encouraging Spanish explanation
-  const bandText =
-    krashenBand === 'ideal_i_plus_1'
-      ? `Ideal i+1 para tu nivel ${input.userLevel} (texto ${estimatedLevel})`
-      : krashenBand === 'comfort'
-        ? `Lectura fluida para consolidar tu ${input.userLevel} (texto ${estimatedLevel})`
-        : krashenBand === 'stretch'
-          ? `Reto estimulante ${estimatedLevel} sobre tu ${input.userLevel}`
-          : `Nivel estimado ${estimatedLevel}`;
+  let bandText: string;
+  if (range) {
+    const inRange = isLevelInRange(estimatedLevel, range);
+    if (inRange) {
+      bandText =
+        range.min === range.max
+          ? `Nivel ${range.min} elegido por ti`
+          : `Dentro de tu rango ${range.min}–${range.max} (texto ${estimatedLevel})`;
+    } else {
+      bandText = `Nivel estimado ${estimatedLevel} (fuera de ${formatReadingRangeLabel(range)})`;
+    }
+  } else {
+    bandText =
+      krashenBand === 'ideal_i_plus_1'
+        ? `Ideal i+1 para tu nivel ${input.userLevel} (texto ${estimatedLevel})`
+        : krashenBand === 'comfort'
+          ? `Lectura fluida para consolidar tu ${input.userLevel} (texto ${estimatedLevel})`
+          : krashenBand === 'stretch'
+            ? `Reto estimulante ${estimatedLevel} sobre tu ${input.userLevel}`
+            : `Nivel estimado ${estimatedLevel}`;
+  }
 
   let reasonEs = bandText;
   if (matchedLikedTopics.length > 0) {
