@@ -256,8 +256,23 @@ describe('Krashen i+1 & Affective Recommendation Engine', () => {
       expect(s.estimatedLevel).toBe('B2');
     }
 
-    // 4. Reset to Automatic (Krashen i+1)
+    // 3b. Configure Solo A1 in Italian (regression test: must return real A1 readings, never empty)
+    await updateSettings(userId, {
+      targetLanguageCode: 'it',
+      readingLevelMin: 'A1',
+      readingLevelMax: 'A1',
+    });
+    const crawledItA1 = await crawlAndStoreSuggestedReadings(userId, {
+      maxResults: 4,
+    });
+    expect(crawledItA1.suggestions.length).toBeGreaterThan(0);
+    for (const s of crawledItA1.suggestions) {
+      expect(s.estimatedLevel).toBe('A1');
+    }
+
+    // 4. Reset to English + Automatic (Krashen i+1)
     const auto = await updateSettings(userId, {
+      targetLanguageCode: 'en',
       readingLevelMin: null,
       readingLevelMax: null,
     });

@@ -493,27 +493,50 @@ export async function crawlAndStoreSuggestedReadings(
       status: "suggested" as const,
     }));
 
-    const { data: upserted } = await supabase
+    const { data: upserted, error: upsertError } = await supabase
       .from("suggested_readings")
       .upsert(upsertRows, { onConflict: "user_id,source_url" })
       .select("id");
+    if (upsertError) {
+      throw new Error(
+        `No se pudieron guardar las lecturas sugeridas: ${upsertError.message}`
+      );
+    }
     newlyAddedCount = upserted?.length ?? candidates.length;
   }
 
-  const listed = await listSuggestedReadings(
+  let listed = await listSuggestedReadings(
     userId,
     activeLanguage.languageId,
     activeLanguage.code,
     12,
     preferredRange
   );
+
+  // If even after crawling there are 0 exact matches for an extreme range (e.g. Solo C2),
+  // surface the closest available suggestions instead of showing an empty state.
+  if (listed.suggestions.length === 0 && preferredRange && candidates.length > 0) {
+    listed = await listSuggestedReadings(
+      userId,
+      activeLanguage.languageId,
+      activeLanguage.code,
+      12,
+      null
+    );
+  }
+
+  const effectiveAddedCount =
+    listed.suggestions.length > 0
+      ? Math.min(newlyAddedCount, listed.suggestions.length)
+      : 0;
+
   // Ensure language map used is consistent
   void langMap;
 
   return {
     suggestions: listed.suggestions,
     tasteSummary: listed.tasteSummary,
-    newlyAddedCount,
+    newlyAddedCount: effectiveAddedCount,
     crawledLive,
   };
 }

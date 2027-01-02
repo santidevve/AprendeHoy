@@ -243,6 +243,13 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
       body: 'Human memory naturally fades along a predictable forgetting curve, yet reviewing a word right before you forget it dramatically extends how long you retain it. Spaced repetition systems schedule each review at expanding intervals, turning brief daily practice into durable fluency.\n\nWhen combined with enjoyable reading in context, spaced repetition allows learners to recognize expressions effortlessly in real articles rather than memorizing isolated lists.',
     },
     {
+      sourceUrl: 'https://simple.wikipedia.org/wiki/Tea',
+      sourceDomain: 'simple.wikipedia.org',
+      title: 'A Warm Cup of Tea Around the World',
+      declaredLevel: 'A1',
+      body: 'Tea is a warm drink made from green or black leaves and hot water. People in many countries drink tea every day. In the morning, some people add milk or a little honey.\n\nIn the afternoon, friends sit at a table, drink tea slowly, and talk about their day. It is a simple and calm habit.',
+    },
+    {
       sourceUrl: 'https://en.wikipedia.org/wiki/Urban_forest',
       sourceDomain: 'en.wikipedia.org',
       title: 'How Urban Trees Cool Cities and Restore Attention',
@@ -251,6 +258,27 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
     },
   ],
   fr: [
+    {
+      sourceUrl: 'https://fr.wikipedia.org/wiki/Matin',
+      sourceDomain: 'fr.wikipedia.org',
+      title: 'Un matin calme dans le parc',
+      declaredLevel: 'A1',
+      body: 'Chaque matin, Claire se lève à sept heures. Elle ouvre la fenêtre et boit un café chaud avec du pain frais.\n\nÀ huit heures, elle marche dans le petit parc près de sa maison. Les oiseaux chantent et le soleil brille. Claire lit quelques pages avant d’aller au travail.',
+    },
+    {
+      sourceUrl: 'https://fr.wikipedia.org/wiki/March%C3%A9',
+      sourceDomain: 'fr.wikipedia.org',
+      title: 'Le petit marché du dimanche',
+      declaredLevel: 'A1',
+      body: 'Le dimanche matin, Paul va au marché du quartier avec son sac en tissu. Il achète des pommes rouges, du fromage et du pain chaud.\n\nIl dit bonjour aux voisins et prend un thé sur la place. Le marché est vivant, simple et agréable.',
+    },
+    {
+      sourceUrl: 'https://fr.wikipedia.org/wiki/Promenade',
+      sourceDomain: 'fr.wikipedia.org',
+      title: 'Une promenade tranquille au bord de la rivière',
+      declaredLevel: 'A2',
+      body: 'Après le travail, beaucoup d’habitants aiment marcher lentement le long de la rivière. L’air est plus frais près de l’eau et le bruit des voitures disparaît peu à peu.\n\nCes vingt minutes de marche aident à oublier la fatigue de la journée et à préparer une soirée paisible à la maison.',
+    },
     {
       sourceUrl: 'https://fr.wikipedia.org/wiki/Caf%C3%A9_parisien',
       sourceDomain: 'fr.wikipedia.org',
@@ -275,6 +303,27 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
   ],
   de: [
     {
+      sourceUrl: 'https://de.wikipedia.org/wiki/Morgen',
+      sourceDomain: 'de.wikipedia.org',
+      title: 'Ein ruhiger Morgen im Park',
+      declaredLevel: 'A1',
+      body: 'Jeden Morgen steht Lukas um sieben Uhr auf. Er öffnet das Fenster und trinkt eine warme Tasse Tee. Danach isst er Brot mit Obst.\n\nUm acht Uhr geht er in den kleinen Park. Die Bäume sind grün und die Vögel singen. Lukas liest eine kurze Geschichte und lächelt.',
+    },
+    {
+      sourceUrl: 'https://de.wikipedia.org/wiki/Wochenmarkt',
+      sourceDomain: 'de.wikipedia.org',
+      title: 'Mein Weg zum kleinen Markt',
+      declaredLevel: 'A1',
+      body: 'Am Samstag geht Anna früh auf den Markt. Sie kauft frische Äpfel, Brot und Blumen für ihren Tisch.\n\nViele Nachbarn sind auch dort. Sie sprechen kurz miteinander und trinken einen Kaffee in der Sonne.',
+    },
+    {
+      sourceUrl: 'https://de.wikipedia.org/wiki/Spaziergang',
+      sourceDomain: 'de.wikipedia.org',
+      title: 'Ein Nachmittag im Café am Fluss',
+      declaredLevel: 'A2',
+      body: 'Nach der Arbeit setzen sich viele Freunde gern in ein kleines Café am Fluss. Sie bestellen Kaffee oder Tee und erzählen von ihrer Woche.\n\nEine ruhige Stunde ohne Handy hilft dabei, neue Energie zu sammeln und den Abend entspannt zu beginnen.',
+    },
+    {
       sourceUrl: 'https://de.wikipedia.org/wiki/Wald',
       sourceDomain: 'de.wikipedia.org',
       title: 'Warum Spaziergänge im Wald den Kopf frei machen',
@@ -290,6 +339,27 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
     },
   ],
   it: [
+    {
+      sourceUrl: 'https://it.wikipedia.org/wiki/Torino',
+      sourceDomain: 'it.wikipedia.org',
+      title: 'Una mattina a Torino',
+      declaredLevel: 'A1',
+      body: 'Ogni mattina compro il pane caldo al mercato vicino a casa. Le strade sono tranquille e il sole illumina le finestre delle case.\n\nPrima di tornare a casa, bevo un caffè al bar e saluto la signora dietro il bancone. È un piccolo gesto che rende la giornata più serena.',
+    },
+    {
+      sourceUrl: 'https://it.wikipedia.org/wiki/Caff%C3%A8_espresso',
+      sourceDomain: 'it.wikipedia.org',
+      title: 'Un caffè veloce in piazza',
+      declaredLevel: 'A1',
+      body: 'Alle otto del mattino la piazza del quartiere si sveglia lentamente. Marco entra nel bar, chiede un espresso e un cornetto fresco.\n\nParla due minuti con i vicini, legge il titolo del giornale e poi cammina verso l’ufficio con calma.',
+    },
+    {
+      sourceUrl: 'https://it.wikipedia.org/wiki/Mercato_rionale',
+      sourceDomain: 'it.wikipedia.org',
+      title: 'Il mercato della domenica mattina',
+      declaredLevel: 'A2',
+      body: 'La domenica mattina il mercato rionale si riempie di colori e profumi. Sui banchi ci sono pomodori maturi, basilico fresco, formaggi locali e pane appena sfornato.\n\nMolte famiglie vengono qui non solo per fare la spesa, ma anche per incontrare gli amici e scambiare qualche ricetta semplice.',
+    },
     {
       sourceUrl: 'https://it.wikipedia.org/wiki/Dieta_mediterranea',
       sourceDomain: 'it.wikipedia.org',
@@ -307,6 +377,20 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
   ],
   pt: [
     {
+      sourceUrl: 'https://pt.wikipedia.org/wiki/Manh%C3%A3',
+      sourceDomain: 'pt.wikipedia.org',
+      title: 'Uma manhã tranquila na praça',
+      declaredLevel: 'A1',
+      body: 'Toda manhã, Sofia acorda cedo e abre a janela. Ela toma um café quente e come pão com fruta fresca.\n\nDepois, caminha até a praça perto de casa. As árvores são verdes, o ar está fresco e ela lê um texto curto antes do trabalho.',
+    },
+    {
+      sourceUrl: 'https://pt.wikipedia.org/wiki/Caf%C3%A9_da_manh%C3%A3',
+      sourceDomain: 'pt.wikipedia.org',
+      title: 'O café da manhã e a conversa na padaria',
+      declaredLevel: 'A2',
+      body: 'Em muitas cidades, a padaria do bairro é o primeiro ponto de encontro do dia. Vizinhos passam para comprar pão quente, tomar um café com leite e conversar por alguns minutos.\n\nEssa rotina simples cria um clima acolhedor e ajuda a começar a manhã sem pressa.',
+    },
+    {
       sourceUrl: 'https://pt.wikipedia.org/wiki/Amaz%C3%B4nia',
       sourceDomain: 'pt.wikipedia.org',
       title: 'A floresta amazônica e o equilíbrio do clima global',
@@ -315,6 +399,20 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
     },
   ],
   ja: [
+    {
+      sourceUrl: 'https://ja.wikipedia.org/wiki/%E6%9C%9D',
+      sourceDomain: 'ja.wikipedia.org',
+      title: 'あさの さんぽと コーヒー',
+      declaredLevel: 'A1',
+      body: 'まいあさ、わたしは 七じに おきます。まどを あけて、あたたかい おちゃを のみます。\n\n八じに ちかくの こうえんを あるきます。とり が ないていて、とても しずかです。ベンチで みじかい ほんを よみます。',
+    },
+    {
+      sourceUrl: 'https://ja.wikipedia.org/wiki/%E5%85%AC%E5%9C%92',
+      sourceDomain: 'ja.wikipedia.org',
+      title: 'にちようびの こうえんで すごす じかん',
+      declaredLevel: 'A2',
+      body: 'にちようびの ごご、かぞくや ともだちと こうえんに いきます。きの したで おべんとうを たべたり、ゆっくり はなしたり します。\n\nいそがしい まいにちの なかで、しぜんの なかを あるく じかんは こころを げんきに してくれます。',
+    },
     {
       sourceUrl: 'https://ja.wikipedia.org/wiki/%E8%8C%B6%E9%81%93',
       sourceDomain: 'ja.wikipedia.org',
@@ -325,6 +423,20 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
   ],
   ar: [
     {
+      sourceUrl: 'https://ar.wikipedia.org/wiki/%D8%B5%D8%A8%D8%A7%D8%AD',
+      sourceDomain: 'ar.wikipedia.org',
+      title: 'صباح هادئ في الحديقة',
+      declaredLevel: 'A1',
+      body: 'كل صباح أستيقظ مبكراً وأفتح النافذة. أشرب كوباً دافئاً من الشاي وآكل الخبز مع الفاكهة.\n\nبعد ذلك أمشي في الحديقة القريبة من البيت. الجو لطيف والطيور تغني، فأقرأ قصة قصيرة قبل العمل.',
+    },
+    {
+      sourceUrl: 'https://ar.wikipedia.org/wiki/%D8%B4%D8%A7%D9%8A',
+      sourceDomain: 'ar.wikipedia.org',
+      title: 'كوب شاي دافئ مع الأصدقاء',
+      declaredLevel: 'A2',
+      body: 'في المساء يجتمع الأصدقاء حول مائدة صغيرة لشرب الشاي والحديث عن تفاصيل اليوم. هذه اللحظات البسيطة تجلب الراحة وتقوي الروابط بين الناس.\n\nقراءة مقال قصير قبل النوم تساعد أيضاً على تعلم كلمات جديدة بهدوء.',
+    },
+    {
       sourceUrl: 'https://ar.wikipedia.org/wiki/%D8%B7%D8%B1%D9%8A%D9%82_%D8%A7%D9%84%D8%AD%D8%B1%D9%8A%D8%B1',
       sourceDomain: 'ar.wikipedia.org',
       title: 'طريق الحرير: جسر الثقافات واللغات بين الشرق والغرب',
@@ -333,6 +445,20 @@ const FALLBACK_SEEDS: Record<string, FallbackSeedArticle[]> = {
     },
   ],
   es: [
+    {
+      sourceUrl: 'https://es.wikipedia.org/wiki/Ma%C3%B1ana',
+      sourceDomain: 'es.wikipedia.org',
+      title: 'Una mañana tranquila en el parque',
+      declaredLevel: 'A1',
+      body: 'Cada mañana, Elena se despierta a las siete. Abre la ventana, prepara un café caliente y come pan con fruta.\n\nA las ocho camina por el parque cerca de su casa. Los árboles están verdes y los pájaros cantan mientras lee una historia corta.',
+    },
+    {
+      sourceUrl: 'https://es.wikipedia.org/wiki/Mercado',
+      sourceDomain: 'es.wikipedia.org',
+      title: 'El mercado del barrio los domingos',
+      declaredLevel: 'A2',
+      body: 'Los domingos por la mañana, el mercado del barrio se llena de vecinos que buscan fruta fresca, pan recién horneado y flores.\n\nAdemás de comprar comida, muchas personas aprovechan para saludar a sus amigos y tomar un café con calma antes de volver a casa.',
+    },
     {
       sourceUrl: 'https://es.wikipedia.org/wiki/Lectura',
       sourceDomain: 'es.wikipedia.org',
